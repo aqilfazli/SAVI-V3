@@ -1,0 +1,304 @@
+Buatkan desain web app lengkap untuk SAVI – Smart Autonomous Vegetable Integrator, dengan desain yang modern, minimalis, responsif, dan konsisten. Aplikasi memiliki 4 role (superadmin, admin, teknisi, customer). Buat desain lengkap sebagai berikut:
+
+🌿 1. DESIGN SYSTEM & UI LIBRARY (WAJIB ADA)
+
+Buatkan library komponen yang konsisten:
+
+Typography
+
+Heading H1–H6
+
+Body text
+
+Caption
+
+Number formatting untuk data IoT
+
+Spacing scale
+
+4 – 8 – 12 – 16 – 20 – 24 – 32 – 48 – 64 px
+
+Color Palette
+
+Primary green: #4CAF50
+
+Secondary green dark: #2F6B3F
+
+Accent yellow (for robot status): #FFC93C
+
+Error red: #D62828
+
+Light gray: #F4F4F4
+
+Dark neutral (#1B1B1B)
+
+Icon Set
+
+Gunakan Feather Icons (outline, clean)
+
+Components
+
+App Bar
+
+Sidebar (desktop)
+
+Bottom Tab (mobile)
+
+Card
+
+Table
+
+Button (primary, secondary, danger)
+
+Input fields
+
+Charts (line, bar, donut)
+
+Modal
+
+Toast notification
+
+Tooltip
+
+Status badge (Online / Offline / Error)
+
+Sensor card mini
+
+Forum post card
+
+Product card
+
+State management UI
+
+Setiap komponen harus punya:
+
+Default
+
+Hover
+
+Active
+
+Disabled
+
+Loading skeleton
+
+Empty state
+
+Error state
+
+🏡 2. LANDING PAGE
+
+Hero section: robot panen sawi + overlay greenhouse
+
+CTA: “Explore SAVI” & “Login”
+
+Section fitur (3 card)
+
+Section keunggulan SAVI
+
+Testimonial
+
+Footer lengkap
+
+🔐 3. LOGIN & REGISTER
+
+Single positioned top-right
+
+Clean form in center
+
+Role selection otomatis (customer)
+
+Background ilustrasi hijau minimalis
+
+⚙ 4. DASHBOARD (BEDA UNTUK SETIAP ROLE)
+A. Superadmin Dashboard
+
+Tema: hijau gelap + emas
+Menu khusus: System Logs, Backup, Role Manager
+Layout:
+
+Statistik besar
+
+Graph user growth
+
+System health widget
+
+Activity log feed
+
+Quick actions: “Approve Admin” / “Backup DB”
+
+B. Admin Dashboard
+
+Tema: hijau gelap + biru
+Menu: Approve teknisi, manage produk, moderation forum
+Layout:
+
+Pending teknisi approval
+
+Produk terlaris
+
+Pesanan terbaru
+
+Forum issues
+
+C. Teknisi Dashboard
+
+Tema: hijau + orange
+Menu: Robot maintenance, error log, sensor detail
+Layout:
+
+Robot status indicator (blinking if error)
+
+Error history
+
+Maintenance checklist
+
+Task list
+
+D. Customer Dashboard
+
+Tema: hijau cerah
+Menu: Monitoring, Forum, Shop
+Layout:
+
+Real-time sensor charts
+
+Kondisi greenhouse (cards)
+
+Status robot (read-only)
+
+Produk rekomendasi
+
+📊 5. MONITORING PAGE
+
+Tiga grafik besar (suhu, kelembapan tanah, cahaya)
+
+Filter hari/minggu/bulan
+
+Sensor card yang menyala hijau jika normal
+
+Alert banner jika nilai abnormal
+
+Real-time indicator (dot hijau berkedip)
+
+🤖 6. ROBOT STATUS PAGE
+
+Foto robot / ilustrasi 3D
+
+Status utama (Aktif / Standby / Error)
+
+Warna sesuai status
+
+Data:
+
+tinggi tanaman
+
+warna daun
+
+jumlah daun
+
+keranjang penuh (%)
+
+Timeline pemanenan
+
+Untuk teknisi: tombol “Start Diagnosis”
+
+💬 7. FORUM PAGE
+
+Thread list
+
+Filter kategori
+
+Card desain seperti StackOverflow
+
+Thread detail + komentar
+
+Admin tools (hide/delete thread)
+
+🛒 8. E-COMMERCE PAGE
+
+Produk grid
+
+Detail produk
+
+Keranjang
+
+Checkout
+
+Riwayat pesanan
+
+🛠 9. MAINTENANCE PAGE (Teknisi)
+
+Task list
+
+Buat laporan
+
+Upload foto kondisi robot
+
+Status checklist
+
+👤 10. PROFILE PAGE
+
+Foto profil
+
+Info pribadi
+
+Role badge
+
+Aktivitas user
+
+Edit profile
+
+🧭 11. NAVIGASI
+
+Desktop:
+
+Sidebar kiri
+
+Top bar dengan search + avatar
+
+Mobile:
+
+Bottom navigation bar
+
+Sidebar menjadi drawer
+
+📱 12. RESPONSIVE RULES
+
+Grafik menjadi stacked
+
+Tabel berubah jadi card list
+
+Sidebar menjadi icon-only
+
+🚨 13. ERROR & EMPTY STATES
+
+Robot offline
+
+Sensor mati
+
+Forum kosong
+
+Produk tidak ditemukan
+
+Gunakan ilustrasi simple.
+
+🔥 HASIL YANG HARUS DIBUAT FIGMA
+
+Design System lengkap
+
+20–30 halaman desain
+
+Komponen reusable
+
+Dashboard 4 role berbeda
+
+Versi desktop & mobile
+
+Micro-interactions
+
+Status robot & monitoring real-time
+
+E-commerce lengkap
+
+Forum lengkap
