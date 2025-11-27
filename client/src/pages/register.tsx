@@ -11,6 +11,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Leaf, ArrowLeft, Loader2 } from "lucide-react";
+import { initializeApp } from "firebase/app";
+import { getAuth, createUserWithEmailAndPassword } from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
+  authDomain: "savi-v3.firebaseapp.com",
+  projectId: "savi-v3",
+  storageBucket: "savi-v3.firebasestorage.app",
+  messagingSenderId: "387544284910",
+  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
+  measurementId: "G-X2Z3YNE7FM"
+};
+
+const firebaseApp = initializeApp(firebaseConfig);
+const firebaseAuth = getAuth(firebaseApp);
 
 const registerSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -39,15 +54,28 @@ export default function RegisterPage() {
   const onSubmit = async (data: RegisterForm) => {
     setIsLoading(true);
     try {
-      const response = await fetch("/api/auth/register", {
+      // Create user in Firebase
+      const userCredential = await createUserWithEmailAndPassword(
+        firebaseAuth,
+        data.email,
+        data.password
+      );
+
+      // Sync with backend
+      const syncResponse = await fetch("/api/auth/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          uid: userCredential.user.uid,
+          email: data.email,
+          role: data.role,
+          fullName: data.fullName,
+        }),
       });
 
-      const result = await response.json();
+      const result = await syncResponse.json();
 
-      if (!response.ok) {
+      if (!syncResponse.ok) {
         toast({
           variant: "destructive",
           title: "Registration Failed",
@@ -65,11 +93,11 @@ export default function RegisterPage() {
       });
 
       setLocation("/login");
-    } catch (error) {
+    } catch (error: any) {
       toast({
         variant: "destructive",
-        title: "Error",
-        description: "Failed to register. Please try again.",
+        title: "Registration Failed",
+        description: error.message || "Please try again",
       });
     } finally {
       setIsLoading(false);

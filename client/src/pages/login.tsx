@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,6 +12,21 @@ import { useAuthStore } from "@/lib/auth-store";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Leaf, ArrowLeft, Loader2, AlertCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { initializeApp } from "firebase/app";
+import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
+  authDomain: "savi-v3.firebaseapp.com",
+  projectId: "savi-v3",
+  storageBucket: "savi-v3.firebasestorage.app",
+  messagingSenderId: "387544284910",
+  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
+  measurementId: "G-X2Z3YNE7FM"
+};
+
+const firebaseApp = initializeApp(firebaseConfig);
+const firebaseAuth = getAuth(firebaseApp);
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -39,36 +54,63 @@ export default function LoginPage() {
     setIsLoading(true);
     setStatusMessage(null);
     try {
-      const response = await fetch("/api/auth/login", {
+      // Firebase login
+      const userCredential = await signInWithEmailAndPassword(
+        firebaseAuth,
+        data.email,
+        data.password
+      );
+
+      const idToken = await userCredential.user.getIdToken();
+
+      // Sync with backend
+      const syncResponse = await fetch("/api/auth/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          uid: userCredential.user.uid,
+          email: userCredential.user.email,
+        }),
       });
 
-      const result = await response.json();
+      const syncData = await syncResponse.json();
 
-      if (!response.ok) {
-        if (response.status === 403) {
-          setStatusMessage({ type: "warning", message: result.message });
-        } else {
-          toast({
-            variant: "destructive",
-            title: "Login Failed",
-            description: result.message || "Invalid credentials",
-          });
-        }
+      if (!syncResponse.ok) {
+        toast({
+          variant: "destructive",
+          title: "Login Failed",
+          description: syncData.message || "Backend sync failed",
+        });
         return;
       }
 
-      if (result.user && result.accessToken) {
-        login(result.user, result.accessToken);
-        setLocation("/dashboard");
+      // Check status
+      if (syncData.user.status === "pending") {
+        setStatusMessage({
+          type: "warning",
+          message: "Akun sedang menunggu verifikasi admin. Silakan hubungi administrator.",
+        });
+        await signOut(firebaseAuth);
+        return;
       }
-    } catch (error) {
+
+      if (syncData.user.status === "suspended") {
+        setStatusMessage({
+          type: "error",
+          message: "Akun Anda telah dinonaktifkan.",
+        });
+        await signOut(firebaseAuth);
+        return;
+      }
+
+      // Store in auth store (with Firebase ID token instead of JWT)
+      login(syncData.user, idToken);
+      setLocation("/dashboard");
+    } catch (error: any) {
       toast({
         variant: "destructive",
-        title: "Error",
-        description: "Failed to login. Please try again.",
+        title: "Login Failed",
+        description: error.message || "Invalid credentials",
       });
     } finally {
       setIsLoading(false);
@@ -172,16 +214,6 @@ export default function LoginPage() {
             </p>
           </CardFooter>
         </Card>
-
-        <div className="text-center text-sm text-muted-foreground space-y-1">
-          <p>Demo Credentials:</p>
-          <p className="font-mono text-xs">
-            Superadmin: muhammadaqilfazli@gmail.com
-          </p>
-          <p className="font-mono text-xs">
-            Admin: farisalfajri17@gmail.com
-          </p>
-        </div>
       </div>
     </div>
   );

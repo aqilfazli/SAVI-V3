@@ -290,6 +290,41 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/auth/sync", async (req, res) => {
+    try {
+      const { uid, email, role, fullName } = req.body;
+
+      if (!uid || !email) {
+        return res.status(400).json({ message: "uid and email required" });
+      }
+
+      let user = await storage.getUserByEmail(email);
+
+      if (user) {
+        // Update existing user with uid if missing
+        if (!user.uid || user.uid !== uid) {
+          user = await storage.updateUser(user.id, { uid: uid as any });
+        }
+      } else {
+        // Create new user from Firebase registration
+        const username = email.split("@")[0] + Math.random().toString(36).substring(7);
+        user = await storage.createUser({
+          uid: uid as any,
+          username,
+          email,
+          role: role || "customer",
+          fullName,
+        });
+      }
+
+      const { password: _, ...userData } = user;
+      res.status(200).json({ success: true, user: userData });
+    } catch (error) {
+      console.error("Auth sync error:", error);
+      res.status(500).json({ message: "Sync failed" });
+    }
+  });
+
   app.post("/api/auth/logout", authenticateToken, async (req: AuthRequest, res) => {
     try {
       if (req.user) {

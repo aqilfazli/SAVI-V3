@@ -12,9 +12,9 @@ export const robotStatusEnum = pgEnum("robot_status", ["active", "idle", "chargi
 
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  uid: text("uid").unique().notNull(),
   username: text("username").notNull().unique(),
   email: text("email").notNull().unique(),
-  password: text("password").notNull(),
   role: roleEnum("role").notNull().default("customer"),
   status: accountStatusEnum("status").notNull().default("active"),
   fullName: text("full_name"),
@@ -22,7 +22,6 @@ export const users = pgTable("users", {
   phone: text("phone"),
   address: text("address"),
   isActive: boolean("is_active").notNull().default(true),
-  refreshToken: text("refresh_token"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -204,7 +203,6 @@ export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
-  refreshToken: true,
 });
 
 export const loginSchema = z.object({
