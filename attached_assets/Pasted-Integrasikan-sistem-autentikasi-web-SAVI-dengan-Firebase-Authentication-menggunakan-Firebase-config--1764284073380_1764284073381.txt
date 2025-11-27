@@ -1,0 +1,66 @@
+Integrasikan sistem autentikasi web SAVI dengan Firebase Authentication menggunakan Firebase config berikut:
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
+  authDomain: "savi-v3.firebaseapp.com",
+  projectId: "savi-v3",
+  storageBucket: "savi-v3.firebasestorage.app",
+  messagingSenderId: "387544284910",
+  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
+  measurementId: "G-X2Z3YNE7FM"
+};
+
+Gunakan Firebase Authentication untuk:
+- Register customer
+- Register teknisi (status = pending)
+- Login semua role
+- Logout
+- Manage session tokens (Firebase ID Token)
+
+Setiap kali user mendaftar atau login via Firebase, segera lakukan sinkronisasi dengan backend menggunakan API berikut:
+
+POST /auth/sync
+Body dikirim:
+{
+  uid: firebaseUID,
+  email: userEmail
+}
+
+Backend kemudian melakukan:
+- cek apakah user sudah ada di database
+- jika belum → buat user baru dengan:
+  role:
+    - default "customer" jika register customer
+    - default "teknisi" dengan status "pending" jika register teknisi
+  status:
+    - pending (teknisi)
+    - active (customer)
+- kembalikan data profil lengkap termasuk role dan status
+
+Backend wajib menyimpan data berikut:
+- uid Firebase (sebagai primary ID)
+- email
+- role
+- status (pending, active, suspended)
+
+SUPERADMIN & ADMIN:
+- Tidak dibuat melalui Firebase register.
+- Dibuat manual melalui backend seed script.
+- Setelah dibuat, backend membuat akun di Firebase menggunakan Admin SDK dengan password default.
+- Superadmin dapat mengubah password sendiri via Firebase Auth.
+
+Login Flow:
+1. User login via Firebase.
+2. Firebase mengembalikan ID Token.
+3. Frontend mengirim token itu ke backend untuk verifikasi.
+4. Backend membaca role + status user.
+5. Jika:
+   - status pending → tolak login
+   - status active → izinkan login
+   - status suspended → tolak login
+6. Dashboard tampil sesuai role.
+
+Integrasikan fitur-fitur berikut dengan Firebase:
+- Email verification (opsional)
+- Reset password
+- Update password
