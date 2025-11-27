@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Leaf, ArrowLeft, Loader2 } from "lucide-react";
+import { Leaf, ArrowLeft, Loader2, AlertCircle } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 const loginSchema = z.object({
-  username: z.string().min(1, "Username is required"),
+  email: z.string().email("Invalid email address"),
   password: z.string().min(1, "Password is required"),
 });
 
@@ -24,17 +25,19 @@ export default function LoginPage() {
   const { toast } = useToast();
   const { login } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ type: "error" | "warning"; message: string } | null>(null);
 
   const form = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      username: "",
+      email: "",
       password: "",
     },
   });
 
   const onSubmit = async (data: LoginForm) => {
     setIsLoading(true);
+    setStatusMessage(null);
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
@@ -45,25 +48,27 @@ export default function LoginPage() {
       const result = await response.json();
 
       if (!response.ok) {
-        toast({
-          variant: "destructive",
-          title: "Login Failed",
-          description: result.message || "Invalid credentials",
-        });
+        if (response.status === 403) {
+          setStatusMessage({ type: "warning", message: result.message });
+        } else {
+          toast({
+            variant: "destructive",
+            title: "Login Failed",
+            description: result.message || "Invalid credentials",
+          });
+        }
         return;
       }
 
-      login(result.user, result.accessToken, result.refreshToken);
-      toast({
-        title: "Login Successful",
-        description: `Welcome back, ${result.user.fullName || result.user.username}!`,
-      });
-      setLocation("/dashboard");
+      if (result.user && result.accessToken) {
+        login(result.user, result.accessToken);
+        setLocation("/dashboard");
+      }
     } catch (error) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: "Something went wrong. Please try again.",
+        description: "Failed to login. Please try again.",
       });
     } finally {
       setIsLoading(false);
@@ -71,94 +76,113 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background p-4">
-      <div className="absolute top-4 left-4">
-        <Link href="/">
-          <Button variant="ghost" size="sm" className="gap-2" data-testid="button-back-home">
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
-          </Button>
-        </Link>
-      </div>
+    <div className="min-h-screen bg-gradient-to-br from-[#f5f5f5] to-white dark:from-slate-900 dark:to-slate-800 flex items-center justify-center p-4">
       <div className="absolute top-4 right-4">
         <ThemeToggle />
       </div>
 
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <div className="flex justify-center mb-4">
-            <div className="w-12 h-12 rounded-lg gradient-primary flex items-center justify-center">
-              <Leaf className="w-7 h-7 text-white" />
+      <div className="w-full max-w-md space-y-6">
+        <Link href="/">
+          <Button variant="ghost" size="sm" className="gap-2">
+            <ArrowLeft className="w-4 h-4" />
+            Kembali
+          </Button>
+        </Link>
+
+        <Card>
+          <CardHeader className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Leaf className="w-6 h-6 text-green-600" />
+              <CardTitle className="text-2xl">SAVI Login</CardTitle>
             </div>
-          </div>
-          <CardTitle className="text-2xl">Welcome to SAVI</CardTitle>
-          <CardDescription>Sign in to your account to continue</CardDescription>
-        </CardHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)}>
-            <CardContent className="space-y-4">
-              <FormField
-                control={form.control}
-                name="username"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Username</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Enter your username"
-                        {...field}
-                        data-testid="input-username"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Password</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="password"
-                        placeholder="Enter your password"
-                        {...field}
-                        data-testid="input-password"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </CardContent>
-            <CardFooter className="flex flex-col gap-4">
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={isLoading}
-                data-testid="button-login"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  "Sign In"
-                )}
-              </Button>
-              <p className="text-sm text-muted-foreground text-center">
-                Don't have an account?{" "}
-                <Link href="/register" className="text-primary hover:underline" data-testid="link-register">
-                  Create one
-                </Link>
-              </p>
-            </CardFooter>
-          </form>
-        </Form>
-      </Card>
+            <CardDescription>
+              Masuk dengan email dan password Anda
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent>
+            {statusMessage && (
+              <Alert variant={statusMessage.type === "error" ? "destructive" : "default"} className="mb-4">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>{statusMessage.message}</AlertDescription>
+              </Alert>
+            )}
+
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <FormField
+                  control={form.control}
+                  name="email"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Email</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="your@email.com"
+                          type="email"
+                          data-testid="input-email"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Password</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="••••••••"
+                          type="password"
+                          data-testid="input-password"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={isLoading}
+                  data-testid="button-login"
+                >
+                  {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isLoading ? "Logging in..." : "Login"}
+                </Button>
+              </form>
+            </Form>
+          </CardContent>
+
+          <CardFooter className="flex flex-col space-y-2">
+            <p className="text-sm text-muted-foreground text-center">
+              Belum punya akun?{" "}
+              <Link href="/register">
+                <button className="text-green-600 hover:underline font-medium" data-testid="link-register">
+                  Daftar sekarang
+                </button>
+              </Link>
+            </p>
+          </CardFooter>
+        </Card>
+
+        <div className="text-center text-sm text-muted-foreground space-y-1">
+          <p>Demo Credentials:</p>
+          <p className="font-mono text-xs">
+            Superadmin: muhammadaqilfazli@gmail.com
+          </p>
+          <p className="font-mono text-xs">
+            Admin: farisalfajri17@gmail.com
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

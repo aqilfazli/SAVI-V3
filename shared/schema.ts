@@ -5,6 +5,7 @@ import { z } from "zod";
 import { relations } from "drizzle-orm";
 
 export const roleEnum = pgEnum("role", ["superadmin", "admin", "teknisi", "customer"]);
+export const accountStatusEnum = pgEnum("account_status", ["active", "pending", "suspended"]);
 export const orderStatusEnum = pgEnum("order_status", ["pending", "processing", "shipped", "delivered", "cancelled"]);
 export const maintenanceStatusEnum = pgEnum("maintenance_status", ["scheduled", "in_progress", "completed", "cancelled"]);
 export const robotStatusEnum = pgEnum("robot_status", ["active", "idle", "charging", "maintenance", "error"]);
@@ -15,6 +16,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   password: text("password").notNull(),
   role: roleEnum("role").notNull().default("customer"),
+  status: accountStatusEnum("status").notNull().default("active"),
   fullName: text("full_name"),
   avatar: text("avatar"),
   phone: text("phone"),
@@ -206,15 +208,29 @@ export const insertUserSchema = createInsertSchema(users).omit({
 });
 
 export const loginSchema = z.object({
-  username: z.string().min(1, "Username is required"),
+  email: z.string().email("Invalid email"),
   password: z.string().min(1, "Password is required"),
 });
 
 export const registerSchema = z.object({
-  username: z.string().min(3, "Username must be at least 3 characters"),
   email: z.string().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   fullName: z.string().optional(),
+  role: z.enum(["teknisi", "customer"]).default("customer"),
+});
+
+export const createAdminSchema = z.object({
+  email: z.string().email("Invalid email"),
+  fullName: z.string().optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Current password is required"),
+  newPassword: z.string().min(8, "Password must be at least 8 characters"),
+  confirmPassword: z.string(),
+}).refine((data) => data.newPassword === data.confirmPassword, {
+  message: "Passwords don't match",
+  path: ["confirmPassword"],
 });
 
 export const insertProductSchema = createInsertSchema(products).omit({
@@ -296,3 +312,4 @@ export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
 export type CartItem = typeof cartItems.$inferSelect;
 export type InsertCartItem = z.infer<typeof insertCartItemSchema>;
 export type UserRole = "superadmin" | "admin" | "teknisi" | "customer";
+export type AccountStatus = "active" | "pending" | "suspended";

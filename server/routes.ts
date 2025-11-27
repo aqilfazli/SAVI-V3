@@ -12,6 +12,8 @@ import {
   insertForumCommentSchema,
   insertMaintenanceTaskSchema,
   insertCartItemSchema,
+  createAdminSchema,
+  changePasswordSchema,
   type UserRole 
 } from "@shared/schema";
 import { z } from "zod";
@@ -174,12 +176,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: result.error.errors[0].message });
       }
 
-      const { username, email, password, fullName } = result.data;
-
-      const existingUser = await storage.getUserByUsername(username);
-      if (existingUser) {
-        return res.status(400).json({ message: "Username already exists" });
-      }
+      const { email, password, fullName, role } = result.data;
 
       const existingEmail = await storage.getUserByEmail(email);
       if (existingEmail) {
@@ -187,12 +184,14 @@ export async function registerRoutes(
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
+      const username = email.split("@")[0] + Math.random().toString(36).substring(7);
+      
       const user = await storage.createUser({
         username,
         email,
         password: hashedPassword,
         fullName,
-        role: "customer",
+        role: role || "customer",
       });
 
       const tokens = generateTokens({ id: user.id, username: user.username, role: user.role });
@@ -222,14 +221,22 @@ export async function registerRoutes(
         return res.status(400).json({ message: result.error.errors[0].message });
       }
 
-      const { username, password } = result.data;
-      const user = await storage.getUserByUsername(username);
+      const { email, password } = result.data;
+      const user = await storage.getUserByEmail(email);
 
       if (!user || !user.isActive) {
         const ip = req.ip || "unknown";
         const attempt = loginAttempts.get(ip) || { count: 0, lastAttempt: Date.now() };
         loginAttempts.set(ip, { count: attempt.count + 1, lastAttempt: Date.now() });
         return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      if (user.status === "pending") {
+        return res.status(403).json({ message: "Akun sedang menunggu verifikasi admin. Silakan hubungi administrator." });
+      }
+
+      if (user.status === "suspended") {
+        return res.status(403).json({ message: "Akun Anda telah dinonaktifkan. Hubungi administrator untuk info lebih lanjut." });
       }
 
       const validPassword = await bcrypt.compare(password, user.password);
@@ -297,6 +304,185 @@ export async function registerRoutes(
       res.json({ message: "Logged out successfully" });
     } catch (error) {
       res.status(500).json({ message: "Logout failed" });
+    }
+  });
+
+  app.post("/api/auth/change-password", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const result = changePasswordSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ message: result.error.errors[0].message });
+      }
+
+      const user = await storage.getUser(req.user.id);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const validPassword = await bcrypt.compare(result.data.currentPassword, user.password);
+      if (!validPassword) {
+        return res.status(401).json({ message: "Current password is incorrect" });
+      }
+
+      const hashedPassword = await bcrypt.hash(result.data.newPassword, 10);
+      await storage.updateUser(req.user.id, { password: hashedPassword });
+
+      await storage.createActivityLog({
+        userId: req.user.id,
+        action: "change_password",
+        entity: "user",
+        entityId: req.user.id,
+      });
+
+      res.json({ message: "Password changed successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to change password" });
+    }
+  });
+
+  app.post("/api/admin/create-user", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const user = await storage.getUser(req.user.id);
+      if (!user || user.role !== "superadmin") {
+        return res.status(403).json({ message: "Only superadmin can create admin users" });
+      }
+
+      const result = createAdminSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ message: result.error.errors[0].message });
+      }
+
+      const existingEmail = await storage.getUserByEmail(result.data.email);
+      if (existingEmail) {
+        return res.status(400).json({ message: "Email already registered" });
+      }
+
+      const autoPassword = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
+      const hashedPassword = await bcrypt.hash(autoPassword, 10);
+      const username = result.data.email.split("@")[0] + Math.random().toString(36).substring(7);
+
+      const newAdmin = await storage.createUser({
+        username,
+        email: result.data.email,
+        password: hashedPassword,
+        fullName: result.data.fullName,
+        role: "admin",
+      });
+
+      await storage.updateUser(newAdmin.id, { status: "active" });
+
+      await storage.createActivityLog({
+        userId: req.user.id,
+        action: "create_admin",
+        entity: "user",
+        entityId: newAdmin.id,
+        details: { email: result.data.email },
+      });
+
+      const { password: _, refreshToken: __, ...adminData } = newAdmin;
+      res.status(201).json({
+        message: "Admin created successfully",
+        admin: adminData,
+        temporaryPassword: autoPassword,
+        note: "Please share this password with the admin. They should change it after first login.",
+      });
+    } catch (error) {
+      console.error("Create admin error:", error);
+      res.status(500).json({ message: "Failed to create admin" });
+    }
+  });
+
+  app.post("/api/admin/approve-teknisi/:id", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const user = await storage.getUser(req.user.id);
+      if (!user || (user.role !== "superadmin" && user.role !== "admin")) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+
+      const teknisi = await storage.getUser(req.params.id);
+      if (!teknisi) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      if (teknisi.role !== "teknisi") {
+        return res.status(400).json({ message: "User is not a teknisi" });
+      }
+
+      await storage.updateUser(teknisi.id, { status: "active" });
+
+      await storage.createActivityLog({
+        userId: req.user.id,
+        action: "approve_teknisi",
+        entity: "user",
+        entityId: teknisi.id,
+      });
+
+      res.json({ message: "Teknisi approved successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to approve teknisi" });
+    }
+  });
+
+  app.post("/api/admin/reject-teknisi/:id", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const user = await storage.getUser(req.user.id);
+      if (!user || (user.role !== "superadmin" && user.role !== "admin")) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+
+      const teknisi = await storage.getUser(req.params.id);
+      if (!teknisi) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      await storage.deleteUser(teknisi.id);
+
+      await storage.createActivityLog({
+        userId: req.user.id,
+        action: "reject_teknisi",
+        entity: "user",
+        entityId: teknisi.id,
+      });
+
+      res.json({ message: "Teknisi rejected and deleted" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to reject teknisi" });
+    }
+  });
+
+  app.get("/api/admin/pending-teknisi", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const user = await storage.getUser(req.user.id);
+      if (!user || (user.role !== "superadmin" && user.role !== "admin")) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+
+      const pendingTeknisi = await storage.getUsersByStatus("pending");
+      const teknisi = pendingTeknisi.filter(u => u.role === "teknisi");
+      const safeTeknisi = teknisi.map(({ password, refreshToken, ...t }) => t);
+      res.json(safeTeknisi);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get pending teknisi" });
     }
   });
 

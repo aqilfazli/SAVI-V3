@@ -13,6 +13,7 @@ import {
   type UserRole
 } from "@shared/schema";
 import { randomUUID } from "crypto";
+import bcrypt from "bcryptjs";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -23,6 +24,7 @@ export interface IStorage {
   updateUserRefreshToken(id: string, refreshToken: string | null): Promise<void>;
   getAllUsers(): Promise<User[]>;
   getUsersByRole(role: UserRole): Promise<User[]>;
+  getUsersByStatus(status: string): Promise<User[]>;
   deleteUser(id: string): Promise<boolean>;
 
   getProduct(id: string): Promise<Product | undefined>;
@@ -110,6 +112,47 @@ export class MemStorage implements IStorage {
   }
 
   private seedData() {
+    // Seed Superadmin
+    const superadminPassword = bcrypt.hashSync("SuperAdmin@2024!", 10);
+    const superadmin: User = {
+      id: randomUUID(),
+      username: "superadmin",
+      email: "muhammadaqilfazli@gmail.com",
+      password: superadminPassword,
+      role: "superadmin",
+      status: "active",
+      fullName: "Super Administrator",
+      avatar: null,
+      phone: null,
+      address: null,
+      isActive: true,
+      refreshToken: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.users.set(superadmin.id, superadmin);
+
+    // Seed Initial Admin
+    const adminPassword = bcrypt.hashSync("Admin@2024!", 10);
+    const admin: User = {
+      id: randomUUID(),
+      username: "admin",
+      email: "farisalfajri17@gmail.com",
+      password: adminPassword,
+      role: "admin",
+      status: "active",
+      fullName: "Administrator",
+      avatar: null,
+      phone: null,
+      address: null,
+      isActive: true,
+      refreshToken: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.users.set(admin.id, admin);
+
+    // Seed robots
     const robot1: Robot = {
       id: randomUUID(),
       name: "SAVI-01",
@@ -150,6 +193,7 @@ export class MemStorage implements IStorage {
     };
     this.robots.set(robot2.id, robot2);
 
+    // Seed sensor data
     const sensorTypes = [
       { type: "temperature", unit: "°C", min: 20, max: 35 },
       { type: "humidity", unit: "%", min: 40, max: 80 },
@@ -173,34 +217,6 @@ export class MemStorage implements IStorage {
         this.sensorData.set(sensorEntry.id, sensorEntry);
       });
     }
-
-    const products = [
-      { name: "Sawi Hijau Organik", price: "15000", category: "vegetables", isOrganic: true },
-      { name: "Kangkung Segar", price: "12000", category: "vegetables", isOrganic: false },
-      { name: "Bayam Merah", price: "18000", category: "vegetables", isOrganic: true },
-      { name: "Selada Keriting", price: "20000", category: "vegetables", isOrganic: true },
-      { name: "Pakcoy Baby", price: "16000", category: "vegetables", isOrganic: false },
-    ];
-
-    products.forEach((p, index) => {
-      const product: Product = {
-        id: randomUUID(),
-        name: p.name,
-        description: `Fresh ${p.name} from SAVI greenhouse`,
-        price: p.price,
-        stock: 50 + index * 10,
-        category: p.category,
-        image: null,
-        weight: "0.5",
-        unit: "kg",
-        isOrganic: p.isOrganic,
-        harvestDate: new Date(),
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      this.products.set(product.id, product);
-    });
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -208,44 +224,53 @@ export class MemStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(user => user.username === username);
+    for (const user of this.users.values()) {
+      if (user.username === username) return user;
+    }
+    return undefined;
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(user => user.email === email);
+    for (const user of this.users.values()) {
+      if (user.email === email) return user;
+    }
+    return undefined;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { 
-      ...insertUser, 
-      id,
-      role: insertUser.role || "customer",
-      fullName: insertUser.fullName || null,
-      avatar: insertUser.avatar || null,
-      phone: insertUser.phone || null,
-      address: insertUser.address || null,
-      isActive: insertUser.isActive ?? true,
+  async createUser(data: InsertUser): Promise<User> {
+    const user: User = {
+      id: randomUUID(),
+      username: data.username,
+      email: data.email,
+      password: data.password,
+      role: data.role || "customer",
+      status: data.role === "teknisi" ? "pending" : "active",
+      fullName: data.fullName,
+      avatar: null,
+      phone: null,
+      address: null,
+      isActive: true,
       refreshToken: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.users.set(id, user);
+    this.users.set(user.id, user);
     return user;
   }
 
   async updateUser(id: string, data: Partial<InsertUser>): Promise<User | undefined> {
     const user = this.users.get(id);
     if (!user) return undefined;
-    const updatedUser = { ...user, ...data, updatedAt: new Date() };
-    this.users.set(id, updatedUser);
-    return updatedUser;
+    const updated = { ...user, ...data, updatedAt: new Date() };
+    this.users.set(id, updated);
+    return updated;
   }
 
   async updateUserRefreshToken(id: string, refreshToken: string | null): Promise<void> {
     const user = this.users.get(id);
     if (user) {
       user.refreshToken = refreshToken;
+      user.updatedAt = new Date();
       this.users.set(id, user);
     }
   }
@@ -255,7 +280,11 @@ export class MemStorage implements IStorage {
   }
 
   async getUsersByRole(role: UserRole): Promise<User[]> {
-    return Array.from(this.users.values()).filter(user => user.role === role);
+    return Array.from(this.users.values()).filter(u => u.role === role);
+  }
+
+  async getUsersByStatus(status: string): Promise<User[]> {
+    return Array.from(this.users.values()).filter(u => u.status === status);
   }
 
   async deleteUser(id: string): Promise<boolean> {
@@ -274,33 +303,23 @@ export class MemStorage implements IStorage {
     return Array.from(this.products.values()).filter(p => p.isActive);
   }
 
-  async createProduct(insertProduct: InsertProduct): Promise<Product> {
-    const id = randomUUID();
-    const product: Product = { 
-      ...insertProduct, 
-      id,
-      description: insertProduct.description || null,
-      stock: insertProduct.stock ?? 0,
-      category: insertProduct.category || null,
-      image: insertProduct.image || null,
-      weight: insertProduct.weight || null,
-      unit: insertProduct.unit || "kg",
-      isOrganic: insertProduct.isOrganic ?? false,
-      harvestDate: insertProduct.harvestDate || null,
-      isActive: insertProduct.isActive ?? true,
+  async createProduct(data: InsertProduct): Promise<Product> {
+    const product: Product = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.products.set(id, product);
+    this.products.set(product.id, product);
     return product;
   }
 
   async updateProduct(id: string, data: Partial<InsertProduct>): Promise<Product | undefined> {
     const product = this.products.get(id);
     if (!product) return undefined;
-    const updatedProduct = { ...product, ...data, updatedAt: new Date() };
-    this.products.set(id, updatedProduct);
-    return updatedProduct;
+    const updated = { ...product, ...data, updatedAt: new Date() };
+    this.products.set(id, updated);
+    return updated;
   }
 
   async deleteProduct(id: string): Promise<boolean> {
@@ -312,44 +331,42 @@ export class MemStorage implements IStorage {
   }
 
   async getOrdersByUser(userId: string): Promise<Order[]> {
-    return Array.from(this.orders.values()).filter(order => order.userId === userId);
+    return Array.from(this.orders.values()).filter(o => o.userId === userId);
   }
 
   async getAllOrders(): Promise<Order[]> {
     return Array.from(this.orders.values());
   }
 
-  async createOrder(insertOrder: InsertOrder): Promise<Order> {
-    const id = randomUUID();
-    const order: Order = { 
-      ...insertOrder, 
-      id,
-      status: insertOrder.status || "pending",
-      shippingAddress: insertOrder.shippingAddress || null,
-      notes: insertOrder.notes || null,
+  async createOrder(data: InsertOrder): Promise<Order> {
+    const order: Order = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.orders.set(id, order);
+    this.orders.set(order.id, order);
     return order;
   }
 
   async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
     const order = this.orders.get(id);
     if (!order) return undefined;
-    const updatedOrder = { ...order, status: status as any, updatedAt: new Date() };
-    this.orders.set(id, updatedOrder);
-    return updatedOrder;
+    const updated = { ...order, status: status as any, updatedAt: new Date() };
+    this.orders.set(id, updated);
+    return updated;
   }
 
   async getOrderItems(orderId: string): Promise<OrderItem[]> {
-    return Array.from(this.orderItems.values()).filter(item => item.orderId === orderId);
+    return Array.from(this.orderItems.values()).filter(oi => oi.orderId === orderId);
   }
 
-  async createOrderItem(insertItem: InsertOrderItem): Promise<OrderItem> {
-    const id = randomUUID();
-    const item: OrderItem = { ...insertItem, id };
-    this.orderItems.set(id, item);
+  async createOrderItem(data: InsertOrderItem): Promise<OrderItem> {
+    const item: OrderItem = {
+      id: randomUUID(),
+      ...data,
+    };
+    this.orderItems.set(item.id, item);
     return item;
   }
 
@@ -358,33 +375,27 @@ export class MemStorage implements IStorage {
   }
 
   async getAllForumThreads(): Promise<ForumThread[]> {
-    return Array.from(this.forumThreads.values()).sort((a, b) => 
-      (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0)
-    );
+    return Array.from(this.forumThreads.values());
   }
 
-  async createForumThread(insertThread: InsertForumThread): Promise<ForumThread> {
-    const id = randomUUID();
-    const thread: ForumThread = { 
-      ...insertThread, 
-      id,
-      category: insertThread.category || null,
-      isPinned: insertThread.isPinned ?? false,
-      isLocked: insertThread.isLocked ?? false,
+  async createForumThread(data: InsertForumThread): Promise<ForumThread> {
+    const thread: ForumThread = {
+      id: randomUUID(),
+      ...data,
       viewCount: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.forumThreads.set(id, thread);
+    this.forumThreads.set(thread.id, thread);
     return thread;
   }
 
   async updateForumThread(id: string, data: Partial<InsertForumThread>): Promise<ForumThread | undefined> {
     const thread = this.forumThreads.get(id);
     if (!thread) return undefined;
-    const updatedThread = { ...thread, ...data, updatedAt: new Date() };
-    this.forumThreads.set(id, updatedThread);
-    return updatedThread;
+    const updated = { ...thread, ...data, updatedAt: new Date() };
+    this.forumThreads.set(id, updated);
+    return updated;
   }
 
   async deleteForumThread(id: string): Promise<boolean> {
@@ -395,26 +406,23 @@ export class MemStorage implements IStorage {
     const thread = this.forumThreads.get(id);
     if (thread) {
       thread.viewCount = (thread.viewCount || 0) + 1;
+      thread.updatedAt = new Date();
       this.forumThreads.set(id, thread);
     }
   }
 
   async getForumComments(threadId: string): Promise<ForumComment[]> {
-    return Array.from(this.forumComments.values())
-      .filter(comment => comment.threadId === threadId)
-      .sort((a, b) => (a.createdAt?.getTime() || 0) - (b.createdAt?.getTime() || 0));
+    return Array.from(this.forumComments.values()).filter(c => c.threadId === threadId);
   }
 
-  async createForumComment(insertComment: InsertForumComment): Promise<ForumComment> {
-    const id = randomUUID();
-    const comment: ForumComment = { 
-      ...insertComment, 
-      id,
-      parentId: insertComment.parentId || null,
+  async createForumComment(data: InsertForumComment): Promise<ForumComment> {
+    const comment: ForumComment = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.forumComments.set(id, comment);
+    this.forumComments.set(comment.id, comment);
     return comment;
   }
 
@@ -430,74 +438,56 @@ export class MemStorage implements IStorage {
     return Array.from(this.robots.values());
   }
 
-  async createRobot(insertRobot: InsertRobot): Promise<Robot> {
-    const id = randomUUID();
-    const robot: Robot = { 
-      ...insertRobot, 
-      id,
-      status: insertRobot.status || "idle",
-      batteryLevel: insertRobot.batteryLevel ?? 100,
-      currentTask: insertRobot.currentTask || null,
-      location: insertRobot.location || null,
-      lastMaintenance: insertRobot.lastMaintenance || null,
-      nextMaintenance: insertRobot.nextMaintenance || null,
-      plantHeight: insertRobot.plantHeight || null,
-      leafColor: insertRobot.leafColor || null,
-      leafCount: insertRobot.leafCount || null,
-      basketFill: insertRobot.basketFill ?? 0,
-      isActive: insertRobot.isActive ?? true,
+  async createRobot(data: InsertRobot): Promise<Robot> {
+    const robot: Robot = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.robots.set(id, robot);
+    this.robots.set(robot.id, robot);
     return robot;
   }
 
   async updateRobot(id: string, data: Partial<InsertRobot>): Promise<Robot | undefined> {
     const robot = this.robots.get(id);
     if (!robot) return undefined;
-    const updatedRobot = { ...robot, ...data, updatedAt: new Date() };
-    this.robots.set(id, updatedRobot);
-    return updatedRobot;
+    const updated = { ...robot, ...data, updatedAt: new Date() };
+    this.robots.set(id, updated);
+    return updated;
   }
 
   async deleteRobot(id: string): Promise<boolean> {
     return this.robots.delete(id);
   }
 
-  async getSensorData(robotId: string, limit = 100): Promise<SensorData[]> {
+  async getSensorData(robotId: string, limit: number = 100): Promise<SensorData[]> {
     return Array.from(this.sensorData.values())
-      .filter(data => data.robotId === robotId)
+      .filter(s => s.robotId === robotId)
       .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
       .slice(0, limit);
   }
 
   async getLatestSensorData(): Promise<SensorData[]> {
-    const latestByType = new Map<string, SensorData>();
-    Array.from(this.sensorData.values())
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
-      .forEach(data => {
-        const key = `${data.robotId}-${data.sensorType}`;
-        if (!latestByType.has(key)) {
-          latestByType.set(key, data);
-        }
-      });
-    return Array.from(latestByType.values());
+    const latest = new Map<string, SensorData>();
+    Array.from(this.sensorData.values()).forEach(sensor => {
+      const key = sensor.sensorType;
+      const current = latest.get(key);
+      if (!current || (sensor.createdAt && current.createdAt && sensor.createdAt > current.createdAt)) {
+        latest.set(key, sensor);
+      }
+    });
+    return Array.from(latest.values());
   }
 
-  async createSensorData(insertData: InsertSensorData): Promise<SensorData> {
-    const id = randomUUID();
-    const data: SensorData = { 
-      ...insertData, 
-      id,
-      robotId: insertData.robotId || null,
-      unit: insertData.unit || null,
-      location: insertData.location || null,
-      isNormal: insertData.isNormal ?? true,
+  async createSensorData(data: InsertSensorData): Promise<SensorData> {
+    const sensor: SensorData = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
     };
-    this.sensorData.set(id, data);
-    return data;
+    this.sensorData.set(sensor.id, sensor);
+    return sensor;
   }
 
   async getMaintenanceTask(id: string): Promise<MaintenanceTask | undefined> {
@@ -509,96 +499,63 @@ export class MemStorage implements IStorage {
   }
 
   async getMaintenanceTasksByTechnician(technicianId: string): Promise<MaintenanceTask[]> {
-    return Array.from(this.maintenanceTasks.values())
-      .filter(task => task.technicianId === technicianId);
+    return Array.from(this.maintenanceTasks.values()).filter(t => t.technicianId === technicianId);
   }
 
   async getMaintenanceTasksByRobot(robotId: string): Promise<MaintenanceTask[]> {
-    return Array.from(this.maintenanceTasks.values())
-      .filter(task => task.robotId === robotId);
+    return Array.from(this.maintenanceTasks.values()).filter(t => t.robotId === robotId);
   }
 
-  async createMaintenanceTask(insertTask: InsertMaintenanceTask): Promise<MaintenanceTask> {
-    const id = randomUUID();
-    const task: MaintenanceTask = { 
-      ...insertTask, 
-      id,
-      robotId: insertTask.robotId || null,
-      technicianId: insertTask.technicianId || null,
-      description: insertTask.description || null,
-      status: insertTask.status || "scheduled",
-      priority: insertTask.priority || "medium",
-      scheduledDate: insertTask.scheduledDate || null,
-      completedDate: insertTask.completedDate || null,
-      notes: insertTask.notes || null,
-      images: insertTask.images || null,
+  async createMaintenanceTask(data: InsertMaintenanceTask): Promise<MaintenanceTask> {
+    const task: MaintenanceTask = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.maintenanceTasks.set(id, task);
+    this.maintenanceTasks.set(task.id, task);
     return task;
   }
 
   async updateMaintenanceTask(id: string, data: Partial<InsertMaintenanceTask>): Promise<MaintenanceTask | undefined> {
     const task = this.maintenanceTasks.get(id);
     if (!task) return undefined;
-    const updatedTask = { ...task, ...data, updatedAt: new Date() };
-    this.maintenanceTasks.set(id, updatedTask);
-    return updatedTask;
+    const updated = { ...task, ...data, updatedAt: new Date() };
+    this.maintenanceTasks.set(id, updated);
+    return updated;
   }
 
-  async createActivityLog(insertLog: InsertActivityLog): Promise<ActivityLog> {
-    const id = randomUUID();
-    const log: ActivityLog = { 
-      ...insertLog, 
-      id,
-      userId: insertLog.userId || null,
-      entity: insertLog.entity || null,
-      entityId: insertLog.entityId || null,
-      details: insertLog.details || null,
-      ipAddress: insertLog.ipAddress || null,
-      userAgent: insertLog.userAgent || null,
+  async createActivityLog(data: InsertActivityLog): Promise<ActivityLog> {
+    const log: ActivityLog = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
     };
-    this.activityLogs.set(id, log);
+    this.activityLogs.set(log.id, log);
     return log;
   }
 
-  async getActivityLogs(limit = 100): Promise<ActivityLog[]> {
+  async getActivityLogs(limit: number = 100): Promise<ActivityLog[]> {
     return Array.from(this.activityLogs.values())
       .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
       .slice(0, limit);
   }
 
   async getActivityLogsByUser(userId: string): Promise<ActivityLog[]> {
-    return Array.from(this.activityLogs.values())
-      .filter(log => log.userId === userId)
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
+    return Array.from(this.activityLogs.values()).filter(l => l.userId === userId);
   }
 
   async getCartItems(userId: string): Promise<CartItem[]> {
-    return Array.from(this.cartItems.values())
-      .filter(item => item.userId === userId);
+    return Array.from(this.cartItems.values()).filter(c => c.userId === userId);
   }
 
-  async addToCart(insertItem: InsertCartItem): Promise<CartItem> {
-    const existing = Array.from(this.cartItems.values())
-      .find(item => item.userId === insertItem.userId && item.productId === insertItem.productId);
-    
-    if (existing) {
-      existing.quantity += insertItem.quantity || 1;
-      this.cartItems.set(existing.id, existing);
-      return existing;
-    }
-
-    const id = randomUUID();
-    const item: CartItem = { 
-      ...insertItem, 
-      id,
-      quantity: insertItem.quantity || 1,
+  async addToCart(data: InsertCartItem): Promise<CartItem> {
+    const item: CartItem = {
+      id: randomUUID(),
+      ...data,
       createdAt: new Date(),
     };
-    this.cartItems.set(id, item);
+    this.cartItems.set(item.id, item);
     return item;
   }
 
@@ -615,8 +572,11 @@ export class MemStorage implements IStorage {
   }
 
   async clearCart(userId: string): Promise<void> {
-    const items = await this.getCartItems(userId);
-    items.forEach(item => this.cartItems.delete(item.id));
+    for (const [id, item] of this.cartItems) {
+      if (item.userId === userId) {
+        this.cartItems.delete(id);
+      }
+    }
   }
 }
 

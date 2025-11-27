@@ -1,237 +1,316 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
-import { queryClient } from "@/lib/queryClient";
-import { 
-  Users, 
-  Search,
-  Shield,
-  UserCheck,
-  UserX
-} from "lucide-react";
-import type { User } from "@shared/schema";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Loader2, Plus, CheckCircle, XCircle, Copy } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const roleColors: Record<string, string> = {
-  superadmin: "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400",
-  admin: "bg-blue-500/20 text-blue-700 dark:text-blue-400",
-  teknisi: "bg-orange-500/20 text-orange-700 dark:text-orange-400",
-  customer: "bg-green-500/20 text-green-700 dark:text-green-400",
-};
+const createAdminSchema = z.object({
+  email: z.string().email("Invalid email"),
+  fullName: z.string().optional(),
+});
+
+type CreateAdminForm = z.infer<typeof createAdminSchema>;
 
 export default function AdminUsersPage() {
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("all");
+  const { user } = useAuthStore();
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const { accessToken, hasRole } = useAuthStore();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [tempPassword, setTempPassword] = useState<string | null>(null);
 
-  const { data: users, isLoading } = useQuery<User[]>({
-    queryKey: ['/api/users'],
-  });
-
-  const updateRoleMutation = useMutation({
-    mutationFn: async ({ userId, role }: { userId: string; role: string }) => {
-      const response = await fetch(`/api/users/${userId}/role`, {
-        method: "PATCH",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`
-        },
-        body: JSON.stringify({ role }),
-      });
-      if (!response.ok) throw new Error("Failed to update role");
-      return response.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/users'] });
-      toast({
-        title: "Role Updated",
-        description: "User role has been updated successfully.",
-      });
-    },
-    onError: () => {
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Failed to update user role.",
-      });
-    },
-  });
-
-  const filteredUsers = users?.filter(user => {
-    const matchesSearch = user.username.toLowerCase().includes(search.toLowerCase()) ||
-      user.email.toLowerCase().includes(search.toLowerCase()) ||
-      user.fullName?.toLowerCase().includes(search.toLowerCase());
-    const matchesRole = roleFilter === "all" || user.role === roleFilter;
-    return matchesSearch && matchesRole;
-  });
-
-  const userStats = {
-    total: users?.length || 0,
-    superadmin: users?.filter(u => u.role === 'superadmin').length || 0,
-    admin: users?.filter(u => u.role === 'admin').length || 0,
-    teknisi: users?.filter(u => u.role === 'teknisi').length || 0,
-    customer: users?.filter(u => u.role === 'customer').length || 0,
-  };
-
-  if (isLoading) {
+  // Check authorization
+  if (!user || user.role !== "superadmin") {
     return (
-      <Layout title="User Management">
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-20" />)}
-          </div>
-          <Skeleton className="h-96" />
-        </div>
-      </Layout>
+      <div className="container py-10 text-center">
+        <p className="text-destructive">Unauthorized access</p>
+      </div>
     );
   }
 
+  // Fetch pending teknisi
+  const { data: pendingTeknisi, refetch: refetchPending } = useQuery({
+    queryKey: ["/api/admin/pending-teknisi"],
+  });
+
+  // Fetch all users
+  const { data: allUsers } = useQuery({
+    queryKey: ["/api/users"],
+  });
+
+  // Create admin mutation
+  const createAdminForm = useForm<CreateAdminForm>({
+    resolver: zodResolver(createAdminSchema),
+    defaultValues: {
+      email: "",
+      fullName: "",
+    },
+  });
+
+  const createAdminMutation = useMutation({
+    mutationFn: async (data: CreateAdminForm) => {
+      const response = await fetch("/api/admin/create-user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error("Failed to create admin");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      setTempPassword(data.temporaryPassword);
+      toast({
+        title: "Success",
+        description: "Admin created successfully",
+      });
+      createAdminForm.reset();
+    },
+    onError: (error) => {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to create admin",
+      });
+    },
+  });
+
+  // Approve teknisi mutation
+  const approveMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await fetch(`/api/admin/approve-teknisi/${id}`, {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to approve teknisi");
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Success", description: "Teknisi approved" });
+      refetchPending();
+    },
+    onError: () => {
+      toast({ variant: "destructive", title: "Error", description: "Failed to approve" });
+    },
+  });
+
+  // Reject teknisi mutation
+  const rejectMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await fetch(`/api/admin/reject-teknisi/${id}`, {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to reject teknisi");
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Success", description: "Teknisi rejected" });
+      refetchPending();
+    },
+    onError: () => {
+      toast({ variant: "destructive", title: "Error", description: "Failed to reject" });
+    },
+  });
+
   return (
-    <Layout title="User Management">
-      <div className="space-y-6">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <Card>
-            <CardContent className="p-4 flex items-center gap-3">
-              <Users className="w-8 h-8 text-primary" />
-              <div>
-                <p className="text-2xl font-bold">{userStats.total}</p>
-                <p className="text-xs text-muted-foreground">Total Users</p>
-              </div>
-            </CardContent>
-          </Card>
-          {['superadmin', 'admin', 'teknisi', 'customer'].map(role => (
-            <Card key={role}>
-              <CardContent className="p-4 flex items-center gap-3">
-                <Shield className={`w-6 h-6 ${role === 'superadmin' ? 'text-yellow-500' : role === 'admin' ? 'text-blue-500' : role === 'teknisi' ? 'text-orange-500' : 'text-green-500'}`} />
-                <div>
-                  <p className="text-xl font-bold">{userStats[role as keyof typeof userStats]}</p>
-                  <p className="text-xs text-muted-foreground capitalize">{role}</p>
-                </div>
+    <div className="container py-10 space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold">User Management</h1>
+        <p className="text-muted-foreground">Manage admins and approve teknisi</p>
+      </div>
+
+      <Tabs defaultValue="teknisi" className="w-full">
+        <TabsList>
+          <TabsTrigger value="teknisi">
+            Pending Teknisi ({pendingTeknisi?.length || 0})
+          </TabsTrigger>
+          <TabsTrigger value="users">All Users</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="teknisi" className="space-y-4">
+          {!pendingTeknisi || pendingTeknisi.length === 0 ? (
+            <Card>
+              <CardContent className="pt-6 text-center text-muted-foreground">
+                No pending teknisi to review
               </CardContent>
             </Card>
-          ))}
-        </div>
-
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div>
-                <CardTitle>All Users</CardTitle>
-                <CardDescription>Manage user accounts and roles</CardDescription>
-              </div>
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <div className="relative flex-1 md:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search users..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="pl-9"
-                    data-testid="input-search-users"
-                  />
-                </div>
-                <Select value={roleFilter} onValueChange={setRoleFilter}>
-                  <SelectTrigger className="w-32" data-testid="select-role-filter">
-                    <SelectValue placeholder="All Roles" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Roles</SelectItem>
-                    <SelectItem value="superadmin">Superadmin</SelectItem>
-                    <SelectItem value="admin">Admin</SelectItem>
-                    <SelectItem value="teknisi">Teknisi</SelectItem>
-                    <SelectItem value="customer">Customer</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          ) : (
+            <div className="grid gap-4">
+              {pendingTeknisi.map((teknisi: any) => (
+                <Card key={teknisi.id}>
+                  <CardContent className="pt-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex-1">
+                        <p className="font-semibold">{teknisi.fullName || teknisi.email}</p>
+                        <p className="text-sm text-muted-foreground">{teknisi.email}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Registered: {new Date(teknisi.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="default"
+                          onClick={() => approveMutation.mutate(teknisi.id)}
+                          disabled={approveMutation.isPending}
+                          data-testid={`button-approve-${teknisi.id}`}
+                        >
+                          <CheckCircle className="w-4 h-4 mr-2" />
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => rejectMutation.mutate(teknisi.id)}
+                          disabled={rejectMutation.isPending}
+                          data-testid={`button-reject-${teknisi.id}`}
+                        >
+                          <XCircle className="w-4 h-4 mr-2" />
+                          Reject
+                        </Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>User</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Joined</TableHead>
-                  {hasRole('superadmin') && <TableHead>Actions</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredUsers?.map(user => (
-                  <TableRow key={user.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <Avatar className="h-8 w-8">
-                          <AvatarFallback className="bg-primary text-primary-foreground text-sm">
-                            {user.username.charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <p className="font-medium">{user.fullName || user.username}</p>
-                          <p className="text-xs text-muted-foreground">@{user.username}</p>
+          )}
+        </TabsContent>
+
+        <TabsContent value="users" className="space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-lg font-semibold">All Users</h3>
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button data-testid="button-create-admin">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Create Admin
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create Admin User</DialogTitle>
+                  <DialogDescription>
+                    Add a new admin. Password will be auto-generated and shown once.
+                  </DialogDescription>
+                </DialogHeader>
+                {tempPassword ? (
+                  <div className="space-y-4">
+                    <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 p-4 rounded">
+                      <p className="text-sm font-semibold mb-2">Temporary Password:</p>
+                      <div className="flex gap-2 items-center">
+                        <code className="flex-1 bg-white dark:bg-slate-800 p-2 rounded font-mono text-sm">
+                          {tempPassword}
+                        </code>
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          onClick={() => {
+                            navigator.clipboard.writeText(tempPassword);
+                            toast({ title: "Copied to clipboard" });
+                          }}
+                        >
+                          <Copy className="w-4 h-4" />
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        Share this with the new admin. They should change it after login.
+                      </p>
+                    </div>
+                    <Button
+                      onClick={() => {
+                        setTempPassword(null);
+                        setIsDialogOpen(false);
+                      }}
+                      className="w-full"
+                    >
+                      Done
+                    </Button>
+                  </div>
+                ) : (
+                  <Form {...createAdminForm}>
+                    <form
+                      onSubmit={createAdminForm.handleSubmit((data) => createAdminMutation.mutate(data))}
+                      className="space-y-4"
+                    >
+                      <FormField
+                        control={createAdminForm.control}
+                        name="email"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Email</FormLabel>
+                            <FormControl>
+                              <Input placeholder="admin@example.com" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={createAdminForm.control}
+                        name="fullName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Full Name (Optional)</FormLabel>
+                            <FormControl>
+                              <Input placeholder="Admin Name" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <Button type="submit" disabled={createAdminMutation.isPending} className="w-full">
+                        {createAdminMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                        Create Admin
+                      </Button>
+                    </form>
+                  </Form>
+                )}
+              </DialogContent>
+            </Dialog>
+          </div>
+
+          {!allUsers ? (
+            <div className="text-center py-10">
+              <Loader2 className="w-8 h-8 animate-spin mx-auto" />
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              {allUsers.map((u: any) => (
+                <Card key={u.id}>
+                  <CardContent className="pt-6">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex-1">
+                        <p className="font-semibold">{u.fullName || u.email}</p>
+                        <p className="text-sm text-muted-foreground">{u.email}</p>
+                        <div className="flex gap-2 mt-2">
+                          <Badge variant="outline" data-testid={`badge-role-${u.id}`}>
+                            {u.role}
+                          </Badge>
+                          <Badge
+                            variant={u.status === "active" ? "default" : "secondary"}
+                            data-testid={`badge-status-${u.id}`}
+                          >
+                            {u.status}
+                          </Badge>
                         </div>
                       </div>
-                    </TableCell>
-                    <TableCell>{user.email}</TableCell>
-                    <TableCell>
-                      <Badge className={roleColors[user.role]}>
-                        {user.role}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={user.isActive ? "default" : "secondary"}>
-                        {user.isActive ? (
-                          <><UserCheck className="w-3 h-3 mr-1" /> Active</>
-                        ) : (
-                          <><UserX className="w-3 h-3 mr-1" /> Inactive</>
-                        )}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Unknown'}
-                    </TableCell>
-                    {hasRole('superadmin') && (
-                      <TableCell>
-                        <Select 
-                          value={user.role} 
-                          onValueChange={(role) => updateRoleMutation.mutate({ userId: user.id, role })}
-                        >
-                          <SelectTrigger className="w-28" data-testid={`select-role-${user.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="superadmin">Superadmin</SelectItem>
-                            <SelectItem value="admin">Admin</SelectItem>
-                            <SelectItem value="teknisi">Teknisi</SelectItem>
-                            <SelectItem value="customer">Customer</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {filteredUsers?.length === 0 && (
-              <div className="text-center py-8">
-                <Users className="w-10 h-10 mx-auto text-muted-foreground mb-2" />
-                <p className="text-muted-foreground">No users found</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </Layout>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
   );
 }
