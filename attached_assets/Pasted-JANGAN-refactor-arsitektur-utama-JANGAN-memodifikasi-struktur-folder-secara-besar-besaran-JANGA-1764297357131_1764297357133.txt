@@ -1,0 +1,102 @@
+JANGAN refactor arsitektur utama. 
+JANGAN memodifikasi struktur folder secara besar-besaran.
+JANGAN mengubah autentikasi Firebase dan backend yang sudah berjalan.
+
+Saya hanya ingin kamu MENAMBAHKAN halaman Profile baru, 
+dengan perubahan minimal, terisolasi, modular, dan kompatibel dengan sistem yang sudah ada.
+
+Kerjakan tugas berikut secara TERPISAH dan BERTAHAP tanpa mengubah file lain:
+
+========================================================
+= 1. BUATKAN ROUTE /profile UNTUK SEMUA ROLE          =
+========================================================
+- Jika user mengklik icon avatar di navbar, arahkan ke /profile.
+- Halaman /profile mengambil data user yang sudah ada dari:
+  GET /api/users/me
+- Jangan membuat backend baru kecuali benar-benar diperlukan.
+- Jika endpoint sudah ada → gunakan saja.
+
+========================================================
+= 2. BUATKAN SINGLE PROFILE PAGE DENGAN UI DINAMIS    =
+========================================================
+Jangan buat 4 halaman berbeda.
+BUAT **SATU** halaman profile yang:
+- memuat komponen dasar yang sama untuk semua role
+- komponen tambahan muncul atau hilang tergantung role user
+
+Gunakan conditional rendering:
+- if role == "superadmin" → tampilkan panel superadmin
+- if role == "admin" → tampilkan panel admin
+- if role == "teknisi" → tampilkan panel teknisi
+- if role == "customer" → tampilkan panel customer
+
+Ini MENGHINDARI refactoring besar.
+
+========================================================
+= 3. GUNAKAN KOMPONEN UI YANG SUDAH ADA                =
+========================================================
+- Gunakan card, table, form, button yang SUDAH dibuat sebelumnya.
+- Jangan buat design system baru.
+- Jangan buat folder baru kecuali folder profile.
+
+========================================================
+= 4. BUATKAN FILE PROFILE COMPONENTS SEDERHANA        =
+========================================================
+Buat folder:
+components/profile/
+Dan isi dengan komponen modular kecil:
+- ProfileHeader.jsx
+- ProfileInfoForm.jsx
+- ProfileSecurity.jsx
+- ProfileActivity.jsx
+- ProfilePreferences.jsx
+- RolePanelSuperadmin.jsx
+- RolePanelAdmin.jsx
+- RolePanelTeknisi.jsx
+- RolePanelCustomer.jsx
+
+Semua komponen HARUS kecil dan tidak mengganggu sistem lain.
+
+========================================================
+= 5. FIREBASE STORAGE UNTUK FOTO PROFIL               =
+========================================================
+Hanya tambahkan:
+- fungsi upload foto profil kecil
+- gunakan library Firebase Storage yang SUDAH ter-install
+- JANGAN tambahkan dependensi baru
+
+========================================================
+= 6. BACKEND TIDAK BOLEH DIREFACTOR                   =
+========================================================
+Jika backend perlu diperbarui, lakukan hanya:
+- tambahkan endpoint PUT /api/users/me/update
+- atau gunakan endpoint yang sudah ada
+Dilarang mengubah struktur autentikasi atau role system.
+
+========================================================
+= 7. TETAPKAN HALAMAN PROFILE SEDERHANA & AMAN        =
+========================================================
+Fitur minimal wajib:
+- lihat info profil
+- edit nama
+- edit foto profil
+- lihat role
+- lihat status
+- lihat aktivitas terbaru
+- komponen tambahan sesuai role (tapi sederhana)
+
+========================================================
+= 8. JANGAN TAKUT KERUMITAN                           =
+========================================================
+Saya TIDAK meminta redesign besar.
+Saya TIDAK meminta refactor.
+Saya TIDAK meminta ubah autentikasi.
+
+Saya hanya minta:
+- Tambahkan satu halaman profile
+- Tambahkan komponen sesuai role
+- Buatnya modular
+- Buatnya ringan
+- Buatnya kompatibel
+
+Kerjakan langkah ini dengan aman, minimal, dan tanpa merusak proyek.

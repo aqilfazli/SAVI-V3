@@ -537,6 +537,92 @@ export async function registerRoutes(
     }
   });
 
+  app.put("/api/users/me", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+      const { password, role, ...updateData } = req.body;
+      const user = await storage.updateUser(req.user.id, updateData);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      await storage.createActivityLog({
+        userId: req.user.id,
+        action: "update_profile",
+        entity: "user",
+        entityId: req.user.id,
+      });
+      const { password: _, refreshToken: __, ...userData } = user;
+      res.json({ user: userData });
+    } catch (error) {
+      console.error("Update profile error:", error);
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+
+  app.get("/api/users/activity", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+      const activities = await storage.getActivityLogsByUser(req.user.id);
+      res.json({ activities: activities.slice(0, 20) });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get activity" });
+    }
+  });
+
+  app.get("/api/users/stats", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+      const user = await storage.getUser(req.user.id);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      let stats: Record<string, any> = {};
+
+      if (user.role === "superadmin") {
+        const allUsers = await storage.getAllUsers();
+        const admins = allUsers.filter((u) => u.role === "admin");
+        const techs = allUsers.filter((u) => u.role === "teknisi");
+        const customers = allUsers.filter((u) => u.role === "customer");
+        stats = {
+          totalUsers: allUsers.length,
+          totalAdmins: admins.length,
+          pendingTechs: techs.filter((t) => t.status === "pending").length,
+          activeCustomers: customers.filter((c) => c.status === "active").length,
+        };
+      } else if (user.role === "admin") {
+        stats = {};
+      } else if (user.role === "teknisi") {
+        const userTasks = await storage.getMaintenanceTasksByTechnician(req.user.id);
+        stats = {
+          totalTasks: userTasks.length,
+          completedTasks: userTasks.filter((t) => t.status === "completed").length,
+          inProgressTasks: userTasks.filter((t) => t.status === "in_progress").length,
+          pendingTasks: userTasks.filter((t) => t.status === "pending").length,
+        };
+      } else if (user.role === "customer") {
+        const userOrders = await storage.getOrdersByUser(req.user.id);
+        stats = {
+          totalOrders: userOrders.length,
+          activeOrders: userOrders.filter((o) => ["pending", "processing"].includes(o.status)).length,
+          completedOrders: userOrders.filter((o) => o.status === "delivered").length,
+          totalSpent: userOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0),
+        };
+      }
+
+      res.json({ stats });
+    } catch (error) {
+      console.error("Get stats error:", error);
+      res.status(500).json({ message: "Failed to get stats" });
+    }
+  });
+
   app.get("/api/users", authenticateToken, authorizeRoles("superadmin", "admin"), async (req, res) => {
     try {
       const users = await storage.getAllUsers();
