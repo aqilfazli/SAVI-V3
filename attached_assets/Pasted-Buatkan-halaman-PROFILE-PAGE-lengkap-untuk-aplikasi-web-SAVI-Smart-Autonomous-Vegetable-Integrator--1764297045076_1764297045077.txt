@@ -1,0 +1,184 @@
+Buatkan halaman PROFILE PAGE lengkap untuk aplikasi web SAVI (Smart Autonomous Vegetable Integrator). 
+Ini adalah PROMPT LENGKAP, bukan kode SQL. Instruksi ini harus digunakan oleh AI (Cursor/Figma/Next.js Generator) 
+untuk membangun halaman profile yang berbeda untuk setiap role: superadmin, admin, teknisi, customer.
+
+Tujuan:
+Ketika user mengklik icon/lampiran foto profil (lingkaran avatar) di navbar atau topbar, 
+maka user harus diarahkan ke halaman /profile yang menampilkan informasi lengkap sesuai role dan wewenang masing-masing.
+
+========================================================
+=                GENERAL PROFILE PAGE RULES            =
+========================================================
+
+Halaman profile wajib memiliki komponen-komponen berikut untuk SEMUA role:
+
+1. **Profile Header Card**
+   - Foto profil (circle avatar)
+   - Nama lengkap
+   - Email
+   - Firebase UID (disembunyikan, hanya untuk internal)
+   - Badge role (superadmin/admin/teknisi/customer)
+   - Status akun (active/pending/suspended) — khusus teknisi penting
+
+2. **Layout Halaman Profile**
+   Bagian profile memiliki 4 tab utama:
+
+   TAB 1: "Informasi Akun"
+   - Nama lengkap (editable)
+   - Email (read-only, karena dari Firebase)
+   - Nomor telepon
+   - Foto profil (upload ke Firebase Storage)
+   - Tombol "Simpan Perubahan"
+
+   TAB 2: "Keamanan"
+   - Tombol "Ganti Password" (gunakan Firebase updatePassword)
+   - Riwayat login (diambil dari user_activity_logs)
+   - Informasi perangkat terakhir
+
+   TAB 3: "Aktivitas"
+   - List aktivitas terbaru user (forum, pembelian, maintenance, admin actions)
+   - Pagination (opsional)
+
+   TAB 4: "Preferensi"
+   - Tema (light/dark)
+   - Pilihan bahasa
+   - Pengaturan notifikasi (on/off untuk email atau push)
+
+3. **UX Behavior**
+   - Ada toast success ketika profile berhasil diperbarui
+   - Ada skeleton loading saat data profile belum di-load
+   - Upload foto harus memunculkan preview sebelum disimpan
+   - Jika role user adalah teknisi dan status = pending → tampilkan banner merah “Menunggu persetujuan Admin”
+
+========================================================
+=        PER-ROLE PROFILE CONTENT (BERBEDA)            =
+========================================================
+
+Setiap role memiliki fitur tambahan di halaman profile. 
+Tambahkan section khusus per-role sebagai berikut:
+
+--------------------------------------------------------
+1. SUPERADMIN PROFILE PAGE
+--------------------------------------------------------
+Tambahkan section:
+
+**A. System Privileges Overview**
+- Menampilkan daftar hak akses superadmin:
+  - Manage ALL users
+  - Manage admin
+  - Promote/demote roles
+  - Manage system logs
+  - Backup & restore database
+  - Manage products & forum
+  - Access all sensors & robot logs
+
+**B. System Statistics Mini Dashboard**
+- Total user
+- Total admin
+- Total teknisi pending
+- Total customer aktif
+- Total produk
+
+**C. System Logs (Read-only table)**
+- Activity log level high (audit trail)
+- Tabel scrollable
+
+--------------------------------------------------------
+2. ADMIN PROFILE PAGE
+--------------------------------------------------------
+Tambahkan section:
+
+**A. Admin Capabilities**
+- Approve teknisi
+- Suspend/activate customer/teknisi
+- Manage products
+- Moderate forum
+
+**B. Moderation History**
+List aksi admin:
+- Teknisi X di-approve
+- Customer Y disuspend
+- Produk Z dihapus
+- Thread forum dihapus
+
+--------------------------------------------------------
+3. TEKNISI PROFILE PAGE
+--------------------------------------------------------
+Tambahkan section:
+
+**A. Technician Info Panel**
+- Keahlian teknisi (dropdown)
+- Lama pengalaman (numeric)
+- Sertifikasi (upload PDF/JPG → Firebase Storage)
+
+**B. Maintenance Performance Overview**
+- Total maintenance task
+- Task selesai
+- Task dalam proses
+- Robot error resolved
+- Last maintenance date
+
+**C. Technician Status**
+- Status = pending/active/suspended
+- Jika pending → tampilkan alert “Menunggu persetujuan admin”
+
+--------------------------------------------------------
+4. CUSTOMER PROFILE PAGE
+--------------------------------------------------------
+Tambahkan section:
+
+**A. Order Summary**
+- Total pesanan
+- Status pesanan terakhir
+- Pesanan yang sedang berjalan
+
+**B. Forum Activity**
+- Thread yang pernah dibuat
+- Komentar terbaru
+
+**C. Monitoring Preferences**
+- Notifikasi kondisi greenhouse (nyala/mati)
+- Tanaman favorit (opsional)
+
+========================================================
+=                    NAVIGATION RULES                  =
+========================================================
+
+1. Klik avatar profil di navbar → redirect ke /profile  
+2. Halaman profile memiliki breadcrumb:
+   Dashboard > Profile
+
+3. Jika user tidak login → redirect ke halaman login
+4. Jika token Firebase invalid → minta login ulang
+5. Profile harus mengambil data dari endpoint:
+   - GET /api/users/me
+   - GET /api/users/activity
+   - GET /api/notifications
+   - GET /api/maintenance/summary (untuk teknisi)
+   - GET /api/orders/summary (untuk customer)
+
+========================================================
+=            FIREBASE INTEGRATION REQUIREMENTS         =
+========================================================
+
+- Foto profil disimpan di Firebase Storage → simpan URL di database
+- Update password menggunakan Firebase Auth (updatePassword)
+- Email user tidak boleh diubah karena menginduk ke Firebase
+- Setiap penyimpanan data harus memanggil endpoint backend:
+  PUT /api/users/me
+
+========================================================
+=           FINAL RESULT THAT MUST BE PRODUCED         =
+========================================================
+
+Cursor AI harus menghasilkan halaman profile:
+
+✔ Berbeda untuk superadmin/admin/teknisi/customer  
+✔ Memiliki tab Informasi, Keamanan, Aktivitas, Preferensi  
+✔ Memiliki role-specific panels  
+✔ Menggunakan Firebase Auth + Storage  
+✔ Menggunakan backend /api/users/me  
+✔ Lengkap dengan responsif mobile  
+✔ Dapat diakses dari icon profil di navbar  
+
+INI ADALAH PROMPT FINAL UNTUK MEMBUAT HALAMAN PROFILE SAVI.
