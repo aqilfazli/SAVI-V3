@@ -1,0 +1,189 @@
+Buatkan seluruh database schema untuk aplikasi web SAVI (Smart Autonomous Vegetable Integrator) menggunakan PostgreSQL. 
+Jangan membuat kode SQL dulu — pahami instruksi ini sebagai panduan lengkap untuk membangkitkan skema database di langkah berikutnya.
+
+Sistem ini memiliki 4 role:
+1. superadmin
+2. admin
+3. teknisi
+4. customer
+
+Sistem login menggunakan Firebase Authentication.
+Backend harus menyimpan UID Firebase dan mengelola role & status user.
+
+Buatkan desain database yang lengkap, konsisten, relasional, aman, scalable, dan siap deploy.
+
+===========================================
+=               ENTITY DEFINITIONS         =
+===========================================
+
+ENTITAS 1: users
+- Menyimpan UID Firebase dari user
+- Email unik
+- Nama lengkap
+- Foto profil
+- Role (superadmin/admin/teknisi/customer)
+- Status (pending/active/suspended)
+- Tanggal dibuat & terakhir login
+- Tekinisi harus punya status "pending" sampai admin approve
+- Superadmin dan Admin tidak dibuat melalui register (seed script backend)
+
+ENTITAS 2: user_activity_logs
+- Menyimpan riwayat aktivitas user
+- Contoh: login, update profile, buat thread forum, approve teknisi, ubah role user lain
+
+ENTITAS 3: notifications
+- Menyimpan notifikasi untuk setiap role
+- Ada flag read/unread
+- Ada link ke halaman tertentu
+- Jenis notifikasi (info/warning/error/success/system)
+
+ENTITAS 4: forum_threads
+- Thread dibuat oleh teknisi atau customer
+- Admin & superadmin dapat moderasi
+
+ENTITAS 5: forum_comments
+- Komentar di thread
+
+ENTITAS 6: products
+- Produk e-commerce
+- Admin & superadmin dapat CRUD
+
+ENTITAS 7: orders
+- Pesanan customer
+
+ENTITAS 8: order_items
+- Item dalam pesanan
+
+ENTITAS 9: maintenance_tasks
+- Dikerjakan teknisi
+- Status: pending, in_progress, completed
+
+ENTITAS 10: robot_status
+- Status aktif/standby/error
+- Info tinggi sawi, warna daun, keranjang penuh, dll
+
+ENTITAS 11: sensor_data
+- Data dari BME280, soil moisture, BH1750
+- Menyimpan timestamp, nilai sensor, kondisi greenhouse
+
+===========================================
+=               RELATIONAL RULES           =
+===========================================
+
+1. users → notifications
+   - 1 user dapat memiliki banyak notifikasi
+   - Notifikasi hanya untuk role tertentu
+
+2. users → user_activity_logs
+   - 1 user banyak log
+
+3. users → forum_threads
+   - 1 user dapat membuat banyak thread
+
+4. users → forum_comments
+   - 1 user dapat memberi banyak komentar
+
+5. users → maintenance_tasks
+   - hanya teknisi yang punya tugas maintenance
+
+6. users → orders
+   - hanya customer yang membuat pesanan
+
+7. orders → order_items
+   - hubungan 1-to-many
+
+8. robot_status → maintenance_tasks
+   - Tekinisi dapat memperbaiki robot berdasarkan status robot
+
+9. sensor_data dapat dikaitkan dengan greenhouse monitoring
+   - tidak wajib foreign key, tetapi harus disimpan dengan timestamp
+
+===========================================
+=             CONSTRAINT & RULES           =
+===========================================
+
+RULES UNTUK USERS:
+- UID Firebase wajib unik
+- Email wajib unik
+- Role hanya boleh salah satu dari:
+  ('superadmin', 'admin', 'teknisi', 'customer')
+- Status hanya boleh salah satu dari:
+  ('pending', 'active', 'suspended')
+- Teknisi default = pending
+- Customer default = active
+- Admin hanya dapat dibuat oleh superadmin (bukan register)
+- Superadmin tidak boleh dihapus oleh admin
+
+RULES UNTUK NOTIFICATIONS:
+- Tipe notifikasi: info/warning/error/success/system
+- unread = true/false
+- Hanya menampilkan notifikasi untuk user terkait
+
+RULES UNTUK FORUM:
+- Thread hanya dapat dibuat oleh teknisi atau customer
+- Admin & superadmin dapat:
+  - delete thread
+  - delete komentar
+  - suspend user jika perlu
+
+RULES UNTUK E-COMMERCE:
+- Produk hanya dapat dibuat/edit/delete oleh admin & superadmin
+- Order dibuat oleh customer saja
+
+RULES UNTUK MAINTENANCE:
+- Tekinisi harus bisa melihat daftar task
+- Tekinisi update status maintenance
+- Admin/superadmin bisa assign task
+
+RULES ROBOT & SENSOR:
+- robot_status hanya satu row aktif saat ini
+- sensor_data harus secara historis (time-series)
+
+===========================================
+=    REQUIREMENTS FOR DEPLOYMENT-READY DB  =
+===========================================
+
+- Gunakan tipe UUID untuk primary key
+- Gunakan timestamp dengan timezone
+- Foreign key harus ON DELETE CASCADE kecuali users
+- Index penting:
+  - index email
+  - index firebase_uid
+  - index created_at pada sensor_data
+  - index role
+  - index notification unread
+- Tambahkan ENUM tipe PostgreSQL untuk role dan status
+
+===========================================
+= HALAMAN YANG MEMBUTUHKAN DATA INI        =
+===========================================
+
+Dashboard semua role  
+Profile Page  
+Notifications Page  
+Forum Page  
+Monitoring greenhouse  
+Robot status page  
+E-commerce pages  
+Maintenance center teknisi  
+Admin panel  
+Superadmin panel  
+
+===========================================
+= PRODUCE NEXT OUTPUT (KODE SQL)           =
+===========================================
+
+Setelah memahami semua instruksi ini,
+BUATKAN KODE PENUH PostgreSQL DENGAN:
+
+- CREATE TYPE
+- CREATE TABLE
+- FOREIGN KEY
+- INDEX
+- CONSTRAINT
+- DEFAULT VALUES
+- CASCADE RULES
+
+Pastikan seluruh relasi dan bisnis proses sesuai instruksi.
+JANGAN MENAMBAH LOGIKA YANG TIDAK DISEBUTKAN.
+
