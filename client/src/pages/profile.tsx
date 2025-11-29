@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/auth-store";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/lib/auth-store";
@@ -18,6 +19,7 @@ import {
   RolePanelTeknisi,
   RolePanelCustomer,
 } from "@/components/profile/RolePanels";
+import { Layout } from "@/components/layout";
 
 export default function ProfilePage() {
   const { user, logout } = useAuthStore();
@@ -32,13 +34,24 @@ export default function ProfilePage() {
   }
 
   const { data: profileData, isLoading } = useQuery({
-    queryKey: ["/api/users/me"],
+    queryKey: ["auth/me"],
     enabled: !!user?.id,
+    queryFn: async () => {
+      const res = await apiRequest("/api/auth/me");
+      if (!res.ok) throw new Error("Failed to load profile");
+      return res.json();
+    },
   });
 
   const { data: statsData } = useQuery({
-    queryKey: ["/api/users/stats", user?.role],
-    enabled: !!user?.id,
+    queryKey: ["admin/stats", user?.role],
+    enabled:
+      !!user?.id && (user?.role === "admin" || user?.role === "superadmin"),
+    queryFn: async () => {
+      const res = await apiRequest("/api/stats");
+      if (!res.ok) return null;
+      return res.json();
+    },
   });
 
   if (isLoading) {
@@ -56,7 +69,7 @@ export default function ProfilePage() {
   const stats = statsData?.stats || {};
 
   return (
-    <div className="min-h-screen bg-background">
+    <Layout title="Profile">
       <div className="max-w-4xl mx-auto py-8 px-4">
         {/* Breadcrumb */}
         <div className="mb-6 text-sm text-muted-foreground">
@@ -132,7 +145,9 @@ export default function ProfilePage() {
 
           {displayUser?.role === "teknisi" && (
             <div>
-              <h2 className="text-lg font-semibold mb-4">Ringkasan Maintenance</h2>
+              <h2 className="text-lg font-semibold mb-4">
+                Ringkasan Maintenance
+              </h2>
               <RolePanelTeknisi stats={stats} />
             </div>
           )}
@@ -145,6 +160,6 @@ export default function ProfilePage() {
           )}
         </div>
       </div>
-    </div>
+    </Layout>
   );
 }

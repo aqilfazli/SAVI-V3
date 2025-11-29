@@ -31,6 +31,10 @@ function toCamel(s: string) {
   return s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+function toSnake(s: string) {
+  return s.replace(/([A-Z])/g, (m) => `_${m.toLowerCase()}`);
+}
+
 function toRow(row: any) {
   if (!row || typeof row !== "object") return row;
   const out: any = {};
@@ -87,7 +91,8 @@ export class PostgresStorage implements IStorage {
     const values: any[] = [];
     let idx = 1;
     for (const [k, v] of Object.entries(data)) {
-      sets.push(`"${k}" = $${idx}`);
+      const col = toSnake(k);
+      sets.push(`"${col}" = $${idx}`);
       values.push(v);
       idx++;
     }
@@ -166,7 +171,8 @@ export class PostgresStorage implements IStorage {
     const values: any[] = [];
     let idx = 1;
     for (const [k, v] of Object.entries(data)) {
-      sets.push(`"${k}" = $${idx}`);
+      const col = toSnake(k);
+      sets.push(`"${col}" = $${idx}`);
       values.push(v);
       idx++;
     }
@@ -246,7 +252,8 @@ export class PostgresStorage implements IStorage {
     const values: any[] = [];
     let idx = 1;
     for (const [k, v] of Object.entries(data)) {
-      sets.push(`"${k}" = $${idx}`);
+      const col = toSnake(k);
+      sets.push(`"${col}" = $${idx}`);
       values.push(v);
       idx++;
     }
@@ -288,6 +295,11 @@ export class PostgresStorage implements IStorage {
     return toRow(res.rows[0]);
   }
 
+  async getRobotBySerialNumber(serialNumber: string): Promise<Robot | undefined> {
+    const res = await query(`SELECT * FROM robots WHERE serial_number = $1 LIMIT 1`, [serialNumber]);
+    return toRow(res.rows[0]);
+  }
+
   async getAllRobots(): Promise<Robot[]> {
     const res = await query(`SELECT * FROM robots ORDER BY created_at ASC`);
     return res.rows.map(toRow);
@@ -304,7 +316,8 @@ export class PostgresStorage implements IStorage {
     const values: any[] = [];
     let idx = 1;
     for (const [k, v] of Object.entries(data)) {
-      sets.push(`"${k}" = $${idx}`);
+      const col = toSnake(k);
+      sets.push(`"${col}" = $${idx}`);
       values.push(v);
       idx++;
     }
@@ -316,8 +329,27 @@ export class PostgresStorage implements IStorage {
   }
 
   async deleteRobot(id: string): Promise<boolean> {
+    // remove ownership links first to avoid FK constraint errors
+    await query(`DELETE FROM robot_owner WHERE robot_id = $1`, [id]);
     const res = await query(`DELETE FROM robots WHERE id = $1`, [id]);
     return res.rowCount > 0;
+  }
+
+  // Robot ownership
+  async createRobotOwner(userId: string, robotId: string): Promise<{ id: string; userId: string; robotId: string; createdAt: Date }> {
+    const id = randomUUID();
+    const res = await query(`INSERT INTO robot_owner (id, user_id, robot_id, created_at) VALUES ($1,$2,$3,now()) RETURNING *`, [id, userId, robotId]);
+    return toRow(res.rows[0]);
+  }
+
+  async getRobotsByUser(userId: string): Promise<Robot[]> {
+    const res = await query(`SELECT r.* FROM robots r JOIN robot_owner ro ON ro.robot_id = r.id WHERE ro.user_id = $1 ORDER BY r.created_at ASC`, [userId]);
+    return res.rows.map(toRow);
+  }
+
+  async getOwnersByRobot(robotId: string): Promise<Array<{ id: string; userId: string; robotId: string; createdAt: Date }>> {
+    const res = await query(`SELECT * FROM robot_owner WHERE robot_id = $1`, [robotId]);
+    return res.rows.map(toRow);
   }
 
   // Sensor data

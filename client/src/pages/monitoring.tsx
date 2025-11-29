@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { useAuthStore } from "@/lib/auth-store";
 import { Layout } from "@/components/layout";
 import {
   Card,
@@ -224,6 +226,7 @@ function SensorCard({
 
 export default function MonitoringPage() {
   const [wsData, setWsData] = useState<SensorData[]>([]);
+  const { user } = useAuthStore();
 
   const { data: initialSensors, isLoading } = useQuery<SensorData[]>({
     queryKey: ["/api/sensors"],
@@ -283,6 +286,37 @@ export default function MonitoringPage() {
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-80" />
           ))}
+        </div>
+      </Layout>
+    );
+  }
+
+  // If the current user is a customer and they have not added any robots yet,
+  // show a friendly message instead of the monitoring dashboard. Superadmin
+  // should still see the (empty) monitoring page.
+  if (user?.role === "customer" && (!robots || robots.length === 0)) {
+    return (
+      <Layout title="Sensor Monitoring">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Robot Belum Ditambahkan</CardTitle>
+              <CardDescription>
+                Sepertinya Anda belum menambahkan robot.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground mb-4">
+                Silahkan menambahkan robot terlebih dahulu untuk dapat melihat
+                data monitoring.
+              </p>
+              <Link href="/robots">
+                <button className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm text-white">
+                  Tambah Robot
+                </button>
+              </Link>
+            </CardContent>
+          </Card>
         </div>
       </Layout>
     );

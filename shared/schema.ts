@@ -153,6 +153,13 @@ export const cartItems = pgTable("cart_items", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const robotOwner = pgTable("robot_owner", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  robotId: varchar("robot_id").notNull().references(() => robots.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),
   forumThreads: many(forumThreads),
@@ -199,6 +206,11 @@ export const maintenanceTasksRelations = relations(maintenanceTasks, ({ one }) =
 export const cartItemsRelations = relations(cartItems, ({ one }) => ({
   user: one(users, { fields: [cartItems.userId], references: [users.id] }),
   product: one(products, { fields: [cartItems.productId], references: [products.id] }),
+}));
+
+export const robotOwnerRelations = relations(robotOwner, ({ one }) => ({
+  user: one(users, { fields: [robotOwner.userId], references: [users.id] }),
+  robot: one(robots, { fields: [robotOwner.robotId], references: [robots.id] }),
 }));
 
 export const insertUserSchema = createInsertSchema(users).omit({

@@ -1,11 +1,14 @@
 import 'dotenv/config';
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { storage } from "./storage";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 
 const app = express();
 const httpServer = createServer(app);
+
+
 
 // Log incoming Upgrade requests to help debug HMR / WebSocket handshakes
 httpServer.on("upgrade", (req, socket, head) => {
@@ -72,6 +75,13 @@ app.use((req, res, next) => {
 
 (async () => {
   await registerRoutes(httpServer, app);
+
+  try {
+    const storageName = (storage as any)?.constructor?.name || typeof storage;
+    log(`Using storage implementation: ${storageName} (DATABASE_URL=${!!process.env.DATABASE_URL})`, "startup");
+  } catch (e) {
+    console.error("Failed to determine storage implementation", e);
+  }
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

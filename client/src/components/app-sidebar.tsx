@@ -11,7 +11,7 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuthStore } from "@/lib/auth-store";
 import {
@@ -64,12 +64,35 @@ export function AppSidebar() {
     { title: "Shop", url: "/shop", icon: ShoppingCart },
   ];
 
+  // Adjust visible main menu items per role
+  const role = user?.role;
+  let visibleMainMenuItems = mainMenuItems;
+  if (role === "teknisi") {
+    // teknisi only sees Dashboard and Forum in main area (Maintenance is under Technician group)
+    visibleMainMenuItems = mainMenuItems.filter((i) =>
+      ["Dashboard", "Forum"].includes(i.title)
+    );
+  } else if (role === "customer") {
+    // customer sees full normal main menu
+    visibleMainMenuItems = mainMenuItems.filter((i) =>
+      ["Dashboard", "Monitoring", "Robot Status", "Forum", "Shop"].includes(
+        i.title
+      )
+    );
+  } else if (!user) {
+    // default for unauthenticated - show fewer items
+    visibleMainMenuItems = mainMenuItems.filter((i) =>
+      ["Dashboard", "Forum"].includes(i.title)
+    );
+  }
+
   const technicianMenuItems = [
     { title: "Maintenance", url: "/maintenance", icon: Wrench },
   ];
 
   const adminMenuItems = [
     { title: "Users", url: "/admin/users", icon: Users },
+    { title: "Robots", url: "/admin/robots", icon: Bot },
     { title: "Products", url: "/admin/products", icon: Package },
     { title: "Orders", url: "/admin/orders", icon: ClipboardList },
   ];
@@ -87,8 +110,12 @@ export function AppSidebar() {
             <Leaf className="w-5 h-5 text-white" />
           </div>
           <div className="flex flex-col">
-            <span className="font-bold text-lg text-sidebar-foreground">SAVI</span>
-            <span className="text-xs text-sidebar-foreground/60">Smart Agriculture</span>
+            <span className="font-bold text-lg text-sidebar-foreground">
+              SAVI
+            </span>
+            <span className="text-xs text-sidebar-foreground/60">
+              Smart Agriculture
+            </span>
           </div>
         </Link>
       </SidebarHeader>
@@ -98,10 +125,13 @@ export function AppSidebar() {
           <SidebarGroupLabel>Main Menu</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainMenuItems.map((item) => (
+              {visibleMainMenuItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={location === item.url}>
-                    <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                    <Link
+                      href={item.url}
+                      data-testid={`link-${item.title.toLowerCase()}`}
+                    >
                       <item.icon className="w-4 h-4" />
                       <span>{item.title}</span>
                     </Link>
@@ -120,7 +150,10 @@ export function AppSidebar() {
                 {technicianMenuItems.map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={location === item.url}>
-                      <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                      <Link
+                        href={item.url}
+                        data-testid={`link-${item.title.toLowerCase()}`}
+                      >
                         <item.icon className="w-4 h-4" />
                         <span>{item.title}</span>
                       </Link>
@@ -140,7 +173,10 @@ export function AppSidebar() {
                 {adminMenuItems.map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={location === item.url}>
-                      <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                      <Link
+                        href={item.url}
+                        data-testid={`link-${item.title.toLowerCase()}`}
+                      >
                         <item.icon className="w-4 h-4" />
                         <span>{item.title}</span>
                       </Link>
@@ -160,7 +196,10 @@ export function AppSidebar() {
                 {superadminMenuItems.map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={location === item.url}>
-                      <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                      <Link
+                        href={item.url}
+                        data-testid={`link-${item.title.toLowerCase()}`}
+                      >
                         <item.icon className="w-4 h-4" />
                         <span>{item.title}</span>
                       </Link>
@@ -176,26 +215,55 @@ export function AppSidebar() {
       <SidebarFooter className="p-4 border-t border-sidebar-border">
         {user && (
           <div className="flex items-center gap-3">
-            <Avatar className="h-9 w-9">
-              <AvatarFallback className="bg-primary text-primary-foreground">
-                {user.username.charAt(0).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-sidebar-foreground truncate">
-                  {user.fullName || user.username}
-                </span>
+            <Link href="/profile" className="flex items-center gap-3 min-w-0">
+              <Avatar className="h-9 w-9 flex-shrink-0">
+                {user.avatar ? (
+                  <AvatarImage
+                    src={user.avatar}
+                    alt={user.fullName || user.username || "User avatar"}
+                  />
+                ) : (
+                  <AvatarFallback className="bg-primary text-primary-foreground">
+                    {(() => {
+                      const name = (
+                        user.fullName ||
+                        user.username ||
+                        ""
+                      ).trim();
+                      const parts = name.split(/\s+/).filter(Boolean);
+                      if (parts.length >= 2)
+                        return (parts[0][0] + parts[1][0]).toUpperCase();
+                      if (name) return name.charAt(0).toUpperCase();
+                      return "?";
+                    })()}
+                  </AvatarFallback>
+                )}
+              </Avatar>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-sidebar-foreground truncate">
+                    {user.fullName || user.username}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge
+                    variant="secondary"
+                    className={`text-xs ${roleColors[user.role || "customer"]}`}
+                  >
+                    {user.role}
+                  </Badge>
+                  <span className="text-xs text-sidebar-foreground/60 truncate">
+                    {user.email}
+                  </span>
+                </div>
               </div>
-              <Badge variant="secondary" className={`text-xs ${roleColors[user.role]}`}>
-                {user.role}
-              </Badge>
-            </div>
+            </Link>
             <SidebarMenuButton
               size="sm"
               onClick={handleLogout}
-              className="ml-auto"
+              className="w-fit"
               data-testid="button-logout"
+              aria-label="Logout"
             >
               <LogOut className="w-4 h-4" />
             </SidebarMenuButton>

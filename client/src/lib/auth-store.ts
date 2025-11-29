@@ -76,20 +76,36 @@ export const useAuthStore = create<AuthState>()(
 
 export const apiRequest = async (url: string, options: RequestInit = {}) => {
   const { accessToken, refreshToken, setTokens, logout } = useAuthStore.getState();
-  
+
+  // Allow overriding API base in Vite via VITE_API_BASE. In dev, default to localhost:5000
+  const env = (import.meta as any).env ?? {};
+  const devDefault = env.DEV ? `http://localhost:5000` : "";
+  const base = (env.VITE_API_BASE as string) || devDefault;
+
+  const buildUrl = (path: string) => {
+    if (!base) return path;
+    // ensure no double slashes
+    const cleanBase = base.replace(/\/$/, "");
+    return path.startsWith("/") ? `${cleanBase}${path}` : `${cleanBase}/${path}`;
+  };
+
   const headers: HeadersInit = {
-    "Content-Type": "application/json",
     ...(options.headers || {}),
   };
+
+  // If body is not FormData and Content-Type not provided, default to JSON
+  if (!(options.body instanceof FormData) && !(headers && (headers as any)["Content-Type"])) {
+    (headers as Record<string, string>)["Content-Type"] = "application/json";
+  }
 
   if (accessToken) {
     (headers as Record<string, string>)["Authorization"] = `Bearer ${accessToken}`;
   }
 
-  let response = await fetch(url, { ...options, headers });
+  let response = await fetch(buildUrl(url), { ...options, headers });
 
   if (response.status === 403 && refreshToken) {
-    const refreshResponse = await fetch("/api/auth/refresh", {
+    const refreshResponse = await fetch(buildUrl("/api/auth/refresh"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
@@ -99,7 +115,7 @@ export const apiRequest = async (url: string, options: RequestInit = {}) => {
       const tokens = await refreshResponse.json();
       setTokens(tokens.accessToken, tokens.refreshToken);
       (headers as Record<string, string>)["Authorization"] = `Bearer ${tokens.accessToken}`;
-      response = await fetch(url, { ...options, headers });
+      response = await fetch(buildUrl(url), { ...options, headers });
     } else {
       logout();
     }

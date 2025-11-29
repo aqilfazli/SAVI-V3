@@ -21,10 +21,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/auth-store";
 import { Loader2, Upload } from "lucide-react";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { initializeApp } from "firebase/app";
-import { firebaseApp } from "@/lib/firebase-config";
+// Note: avatar upload now handled by server endpoint `/api/users/me/avatar`
+import { useAuthStore } from "@/lib/auth-store";
 
 const profileSchema = z.object({
   fullName: z.string().min(1, "Nama lengkap diperlukan"),
@@ -60,32 +60,47 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
 
     setIsUploading(true);
     try {
-      // Preview
+      // Preview immediately
       const reader = new FileReader();
-      reader.onload = (e) => setPreviewUrl(e.target?.result as string);
+      reader.onload = (ev) => setPreviewUrl(ev.target?.result as string);
       reader.readAsDataURL(file);
 
-      // Upload to Firebase Storage
-      const storage = getStorage(firebaseApp);
-      const storageRef = ref(storage, `profiles/${user.id}/${file.name}`);
-      await uploadBytes(storageRef, file);
-      const downloadUrl = await getDownloadURL(storageRef);
+      // Send as multipart/form-data to server which will save under public/image/profile
+      const fd = new FormData();
+      fd.append("avatar", file);
 
-      // Update user profile with new photo URL
-      const response = await fetch("/api/users/me", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatar: downloadUrl }),
+      const response = await apiRequest("/api/users/me/avatar", {
+        method: "POST",
+        body: fd,
       });
 
-      if (!response.ok) throw new Error("Failed to update photo");
+      if (!response.ok) {
+        let errMsg = "Failed to upload photo";
+        try {
+          const err = await response.json();
+          errMsg = err.message || errMsg;
+        } catch (e) {}
+        throw new Error(errMsg);
+      }
+
+      const text = await response.text();
+      let result: any;
+      try {
+        result = JSON.parse(text || "null");
+      } catch (e) {
+        throw new Error(text || "Server returned invalid response");
+      }
+      const updated = result.user;
+      if (updated) {
+        useAuthStore.getState().setUser(updated);
+        onUpdate?.(updated);
+        setPreviewUrl((updated as any).avatar || previewUrl);
+      }
 
       toast({
         title: "Success",
         description: "Foto profil berhasil diperbarui",
       });
-
-      onUpdate?.({ ...user, avatar: downloadUrl });
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -101,23 +116,36 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
   const onSubmit = async (data: ProfileForm) => {
     setIsLoading(true);
     try {
-      const response = await fetch("/api/users/me", {
+      const response = await apiRequest("/api/users/me", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || "Failed to update profile");
+        let errMsg = "Failed to update profile";
+        try {
+          const error = await response.json();
+          errMsg = error.message || errMsg;
+        } catch (e) {}
+        throw new Error(errMsg);
       }
 
-      const result = await response.json();
+      const text = await response.text();
+      let result: any;
+      try {
+        result = JSON.parse(text || "null");
+      } catch (e) {
+        throw new Error(text || "Server returned invalid response");
+      }
+      const updated = result.user || null;
+      if (updated) {
+        useAuthStore.getState().setUser(updated);
+        onUpdate?.(updated);
+      }
       toast({
         title: "Success",
         description: "Profil berhasil diperbarui",
       });
-      onUpdate?.(result.user);
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -145,7 +173,7 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
               <AvatarFallback>{user.fullName?.[0] || "U"}</AvatarFallback>
             </Avatar>
             <div>
-              <label className="relative">
+              <label className="relative inline-block">
                 <Button
                   type="button"
                   variant="outline"
@@ -165,7 +193,7 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
                 <input
                   type="file"
                   accept="image/*"
-                  className="hidden"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   onChange={handlePhotoUpload}
                   disabled={isUploading}
                 />

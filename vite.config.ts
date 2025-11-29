@@ -36,5 +36,10 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+    // Ensure HMR client connects to the correct backend port when Vite runs in middleware mode
+    hmr: {
+      host: process.env.HMR_HOST || "localhost",
+      clientPort: Number(process.env.PORT || process.env.SERVER_PORT || 5000),
+    },
   },
 });

@@ -18,6 +18,9 @@ import {
   type UserRole 
 } from "@shared/schema";
 import { z } from "zod";
+import multer from "multer";
+import path from "path";
+import fs from "fs/promises";
 
 const JWT_SECRET = process.env.JWT_SECRET || "savi-secret-key-2024";
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || "savi-refresh-secret-key-2024";
@@ -144,8 +147,24 @@ export async function registerRoutes(
           ws.send(JSON.stringify({ type: "sensor_update", data: sensorData }));
         }
         if (data.type === "get_robots") {
-          const robots = await storage.getAllRobots();
-          ws.send(JSON.stringify({ type: "robot_update", data: robots }));
+          // Expect either { type: 'get_robots', userId } OR { type: 'get_robots', token }
+          let userId: string | undefined = data.userId;
+
+          if (!userId && data.token) {
+            try {
+              const decoded = jwt.verify(data.token, JWT_SECRET) as { id: string };
+              userId = decoded.id;
+            } catch (e) {
+              ws.send(JSON.stringify({ type: "error", message: "Invalid token" }));
+            }
+          }
+
+          if (!userId) {
+            ws.send(JSON.stringify({ type: "error", message: "userId or valid token required" }));
+          } else {
+            const robots = await storage.getRobotsByUser(userId);
+            ws.send(JSON.stringify({ type: "robot_update", data: robots }));
+          }
         }
       } catch (e) {
         console.error("WebSocket message error:", e);
@@ -553,6 +572,71 @@ export async function registerRoutes(
     }
   });
 
+  // Admin: manage robots (CRUD)
+  app.get("/api/admin/robots", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const robots = await storage.getAllRobots();
+      res.json(robots);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get robots" });
+    }
+  });
+
+  app.post("/api/admin/robots", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const { serialNumber, name, model } = req.body;
+      if (!serialNumber) return res.status(400).json({ message: "serialNumber is required" });
+      const robot = await storage.createRobot({
+        name: name || serialNumber,
+        serialNumber,
+        model: model || null,
+        status: "idle",
+        batteryLevel: 100,
+        currentTask: null,
+        location: null,
+        lastMaintenance: null,
+        nextMaintenance: null,
+        plantHeight: null,
+        leafColor: null,
+        leafCount: null,
+        basketFill: 0,
+        isActive: true,
+      } as any);
+      await storage.createActivityLog({ userId: req.user!.id, action: "create_robot", entity: "robot", entityId: robot.id });
+      broadcastRobotStatus(await storage.getAllRobots());
+      res.status(201).json(robot);
+    } catch (error) {
+      console.error("Admin create robot error:", error);
+      res.status(500).json({ message: "Failed to create robot" });
+    }
+  });
+
+  app.put("/api/admin/robots/:id", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const updated = await storage.updateRobot(req.params.id, req.body);
+      if (!updated) return res.status(404).json({ message: "Robot not found" });
+      await storage.createActivityLog({ userId: req.user!.id, action: "update_robot", entity: "robot", entityId: req.params.id });
+      broadcastRobotStatus(await storage.getAllRobots());
+      res.json(updated);
+    } catch (error) {
+      console.error("Admin update robot error:", error);
+      res.status(500).json({ message: "Failed to update robot" });
+    }
+  });
+
+  app.delete("/api/admin/robots/:id", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const ok = await storage.deleteRobot(req.params.id);
+      if (!ok) return res.status(404).json({ message: "Robot not found" });
+      await storage.createActivityLog({ userId: req.user!.id, action: "delete_robot", entity: "robot", entityId: req.params.id });
+      broadcastRobotStatus(await storage.getAllRobots());
+      res.json({ message: "Robot deleted" });
+    } catch (error) {
+      console.error("Admin delete robot error:", error);
+      res.status(500).json({ message: "Failed to delete robot" });
+    }
+  });
+
   app.get("/api/auth/me", authenticateToken, async (req: AuthRequest, res) => {
     try {
       if (!req.user) {
@@ -590,6 +674,43 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Update profile error:", error);
       res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+
+  // Upload avatar and save to client/public/image/profile
+  const storageDir = path.resolve(process.cwd(), "client", "public", "image", "profile");
+  const diskStorage = multer.diskStorage({
+    destination: async (_req, _file, cb) => {
+      try {
+        await fs.mkdir(storageDir, { recursive: true });
+        cb(null as any, storageDir);
+      } catch (err) {
+        cb(err as any, storageDir);
+      }
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname) || ".jpg";
+      cb(null as any, `${Date.now()}-${Math.random().toString(36).slice(2,8)}${ext}`);
+    },
+  });
+
+  const upload = multer({ storage: diskStorage });
+
+  app.post("/api/users/me/avatar", authenticateToken, upload.single("avatar"), async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+      const file = (req as any).file;
+      if (!file) return res.status(400).json({ message: "No file uploaded" });
+
+      const publicPath = `/image/profile/${path.basename(file.path)}`;
+      await storage.updateUser(req.user.id, { avatar: publicPath } as any);
+
+      const user = await storage.getUser(req.user.id);
+      const { password: _, refreshToken: __, ...userData } = user || {};
+      res.json({ user: userData });
+    } catch (error) {
+      console.error("Avatar upload error:", error);
+      res.status(500).json({ message: "Failed to upload avatar" });
     }
   });
 
@@ -928,7 +1049,19 @@ export async function registerRoutes(
       }
       await storage.incrementThreadViewCount(req.params.id);
       const comments = await storage.getForumComments(req.params.id);
-      res.json({ ...thread, comments });
+
+      const threadAuthor = await storage.getUser(thread.userId);
+      const { password: _p1, refreshToken: _r1, ...threadAuthorSafe } = threadAuthor || {};
+
+      const enrichedComments = await Promise.all(
+        comments.map(async (c) => {
+          const user = await storage.getUser(c.userId);
+          const { password: _p, refreshToken: _r, ...userSafe } = user || {};
+          return { ...c, user: userSafe };
+        })
+      );
+
+      res.json({ ...thread, user: threadAuthorSafe, comments: enrichedComments });
     } catch (error) {
       res.status(500).json({ message: "Failed to get thread" });
     }
@@ -978,7 +1111,12 @@ export async function registerRoutes(
 
   app.get("/api/robots", authenticateToken, async (req, res) => {
     try {
-      const robots = await storage.getAllRobots();
+      if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+      if( req.user.role === "superadmin") {
+        const robots = await storage.getAllRobots();
+        return res.json(robots);
+      }
+      const robots = await storage.getRobotsByUser(req.user.id);
       res.json(robots);
     } catch (error) {
       res.status(500).json({ message: "Failed to get robots" });
@@ -994,6 +1132,55 @@ export async function registerRoutes(
       res.json(robot);
     } catch (error) {
       res.status(500).json({ message: "Failed to get robot" });
+    }
+  });
+
+  // Create robot and assign owner
+  app.post("/api/robots", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      const { serialNumber, name } = req.body;
+      if (!serialNumber) return res.status(400).json({ message: "serialNumber is required" });
+
+      if (req.user?.role === "superadmin") {
+        const robot = await storage.createRobot({
+          name: name || serialNumber,
+          serialNumber,
+          status: "idle",
+          batteryLevel: 100,
+          currentTask: null,
+          location: null,
+          lastMaintenance: null,
+          nextMaintenance: null,
+          plantHeight: null,
+          leafColor: null,
+          leafCount: null,
+          basketFill: 0,
+          isActive: true,
+        } as any);
+
+        if (req.user) {
+          await storage.createRobotOwner(req.user.id, robot.id as string);
+        }
+
+        // broadcast new robot list
+        broadcastRobotStatus(await storage.getAllRobots());
+
+        return res.status(201).json(robot);
+      }
+
+      const existing = await storage.getRobotBySerialNumber(serialNumber);
+      if (!existing) {
+        return res.status(404).json({ message: "Robot not found. Ask administrator to register the robot." });
+      }
+
+      console.log("Existing robot found:", existing);
+      
+      await storage.createRobotOwner(req.user!.id, existing.id as string);
+      broadcastRobotStatus(await storage.getAllRobots());
+      return res.status(201).json({ message: "Robot assigned", robot: existing });
+    } catch (error) {
+      console.error("Create robot error:", error);
+      res.status(500).json({ message: "Failed to create robot" });
     }
   });
 

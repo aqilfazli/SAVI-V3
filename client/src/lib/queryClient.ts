@@ -18,7 +18,7 @@ export const getQueryFn: <T>(options: {
 
     // Use the auth-aware apiRequest from auth-store so Authorization header
     // and refresh logic are applied automatically.
-    const res = await authApiRequest("GET", url);
+    const res = await authApiRequest(url, { method: "GET" });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
       return null;

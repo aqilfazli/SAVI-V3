@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
 import {
   Card,
@@ -13,6 +13,18 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthStore } from "@/lib/auth-store";
+import { queryClient } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/auth-store";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Bot,
   Battery,
@@ -222,12 +234,29 @@ function RobotCard({ robot }: { robot: Robot }) {
 
 export default function RobotsPage() {
   const [wsRobots, setWsRobots] = useState<Robot[]>([]);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [serialNumber, setSerialNumber] = useState("");
+  const { isAuthenticated, accessToken } = useAuthStore();
+
+  const createRobotMutation = useMutation({
+    mutationFn: async (payload: { serialNumber: string }) => {
+      const res = await apiRequest("/api/robots", {
+        method: "POST",
+        body: JSON.stringify({ serialNumber: payload.serialNumber }),
+      });
+      if (!res.ok) throw new Error("Failed to create robot");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/robots"] });
+      setIsCreateOpen(false);
+      setSerialNumber("");
+    },
+  });
 
   const { data: initialRobots, isLoading } = useQuery<Robot[]>({
     queryKey: ["/api/robots"],
   });
-
-  console.log("Initial robots data:", initialRobots);
 
   useEffect(() => {
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
@@ -290,6 +319,38 @@ export default function RobotsPage() {
             <span className="h-2 w-2 rounded-full bg-primary sensor-pulse" />
             <span className="text-sm text-muted-foreground">Live Status</span>
           </div>
+        </div>
+
+        <div className="mb-4 flex justify-end">
+          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <DialogTrigger asChild>
+              <Button disabled={!isAuthenticated}>Add Robot</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add Robot</DialogTitle>
+                <DialogDescription>
+                  Add a new robot by its serial number and associate it with
+                  your account.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="py-2">
+                <Input
+                  value={serialNumber}
+                  onChange={(e) => setSerialNumber(e.target.value)}
+                  placeholder="Serial Number"
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  disabled={!serialNumber || createRobotMutation.isLoading}
+                  onClick={() => createRobotMutation.mutate({ serialNumber })}
+                >
+                  Create
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

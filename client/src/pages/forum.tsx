@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -202,9 +202,16 @@ function ThreadDetail({
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <Avatar className="h-12 w-12">
-                <AvatarFallback className="bg-primary text-primary-foreground">
-                  U
-                </AvatarFallback>
+                {thread.user?.avatar ? (
+                  <AvatarImage
+                    src={thread.user.avatar}
+                    alt={thread.user.fullName || "User avatar"}
+                  />
+                ) : (
+                  <AvatarFallback className="bg-primary text-primary-foreground">
+                    {thread.user?.fullName?.[0] || "U"}
+                  </AvatarFallback>
+                )}
               </Avatar>
               <div>
                 <div className="flex items-center gap-2">
@@ -256,7 +263,16 @@ function ThreadDetail({
             <CardContent className="pt-4">
               <div className="flex items-start gap-3">
                 <Avatar className="h-8 w-8">
-                  <AvatarFallback className="bg-muted">U</AvatarFallback>
+                  {comment.user?.avatar ? (
+                    <AvatarImage
+                      src={comment.user.avatar}
+                      alt={comment.user.fullName || "User avatar"}
+                    />
+                  ) : (
+                    <AvatarFallback className="bg-muted">
+                      {comment.user?.fullName?.[0] || "U"}
+                    </AvatarFallback>
+                  )}
                 </Avatar>
                 <div className="flex-1">
                   <p className="text-xs text-muted-foreground mb-1">

@@ -56,10 +56,15 @@ export interface IStorage {
   deleteForumComment(id: string): Promise<boolean>;
 
   getRobot(id: string): Promise<Robot | undefined>;
+  getRobotBySerialNumber(serialNumber: string): Promise<Robot | undefined>;
   getAllRobots(): Promise<Robot[]>;
   createRobot(robot: InsertRobot): Promise<Robot>;
   updateRobot(id: string, data: Partial<InsertRobot>): Promise<Robot | undefined>;
   deleteRobot(id: string): Promise<boolean>;
+  // Robot ownership
+  createRobotOwner(userId: string, robotId: string): Promise<{ id: string; userId: string; robotId: string; createdAt: Date }>;
+  getRobotsByUser(userId: string): Promise<Robot[]>;
+  getOwnersByRobot(robotId: string): Promise<Array<{ id: string; userId: string; robotId: string; createdAt: Date }>>;
 
   getSensorData(robotId: string, limit?: number): Promise<SensorData[]>;
   getLatestSensorData(): Promise<SensorData[]>;
@@ -91,6 +96,7 @@ export class MemStorage implements IStorage {
   private forumThreads: Map<string, ForumThread>;
   private forumComments: Map<string, ForumComment>;
   private robots: Map<string, Robot>;
+  private robotOwners: Map<string, { id: string; userId: string; robotId: string; createdAt: Date }>;
   private sensorData: Map<string, SensorData>;
   private maintenanceTasks: Map<string, MaintenanceTask>;
   private activityLogs: Map<string, ActivityLog>;
@@ -104,6 +110,7 @@ export class MemStorage implements IStorage {
     this.forumThreads = new Map();
     this.forumComments = new Map();
     this.robots = new Map();
+    this.robotOwners = new Map();
     this.sensorData = new Map();
     this.maintenanceTasks = new Map();
     this.activityLogs = new Map();
@@ -193,6 +200,8 @@ export class MemStorage implements IStorage {
       updatedAt: new Date(),
     };
     this.robots.set(robot2.id, robot2);
+
+    // no robotOwner seeded by default
 
     // Seed sensor data
     const sensorTypes = [
@@ -435,6 +444,13 @@ export class MemStorage implements IStorage {
     return this.robots.get(id);
   }
 
+  async getRobotBySerialNumber(serialNumber: string): Promise<Robot | undefined> {
+    for (const robot of this.robots.values()) {
+      if (robot.serialNumber === serialNumber) return robot;
+    }
+    return undefined;
+  }
+
   async getAllRobots(): Promise<Robot[]> {
     return Array.from(this.robots.values());
   }
@@ -460,6 +476,23 @@ export class MemStorage implements IStorage {
 
   async deleteRobot(id: string): Promise<boolean> {
     return this.robots.delete(id);
+  }
+
+  // Robot ownership
+  async createRobotOwner(userId: string, robotId: string): Promise<{ id: string; userId: string; robotId: string; createdAt: Date }> {
+    const id = randomUUID();
+    const entry = { id, userId, robotId, createdAt: new Date() };
+    this.robotOwners.set(id, entry);
+    return entry;
+  }
+
+  async getRobotsByUser(userId: string): Promise<Robot[]> {
+    const ids = Array.from(this.robotOwners.values()).filter(r => r.userId === userId).map(r => r.robotId);
+    return Array.from(this.robots.values()).filter(robot => ids.includes(robot.id));
+  }
+
+  async getOwnersByRobot(robotId: string): Promise<Array<{ id: string; userId: string; robotId: string; createdAt: Date }>> {
+    return Array.from(this.robotOwners.values()).filter(r => r.robotId === robotId);
   }
 
   async getSensorData(robotId: string, limit: number = 100): Promise<SensorData[]> {
@@ -581,5 +614,12 @@ export class MemStorage implements IStorage {
   }
 }
 
-const usePostgres = Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.length > 0);
-export const storage = usePostgres ? new PostgresStorage() : new MemStorage();
+// Force Postgres-only storage. If DATABASE_URL is not set, throw a clear error
+// so the developer knows to configure Postgres rather than silently falling
+// back to the in-memory `MemStorage` implementation.
+if (!process.env.DATABASE_URL || process.env.DATABASE_URL.length === 0) {
+  console.error("DATABASE_URL is not set. Postgres storage is required. Set DATABASE_URL to continue.");
+  throw new Error("DATABASE_URL required: Postgres storage must be configured.");
+}
+
+export const storage = new PostgresStorage();

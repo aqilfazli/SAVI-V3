@@ -23,12 +23,13 @@ import AdminProductsPage from "@/pages/admin/products";
 import AdminOrdersPage from "@/pages/admin/orders";
 import AdminLogsPage from "@/pages/admin/logs";
 import NotFound from "@/pages/not-found";
+import AdminRobotsPage from "./pages/admin/robots";
 
-function ProtectedRoute({ 
-  component: Component, 
-  roles 
-}: { 
-  component: React.ComponentType; 
+function ProtectedRoute({
+  component: Component,
+  roles,
+}: {
+  component: React.ComponentType;
   roles?: UserRole[];
 }) {
   const { isAuthenticated, hasRole, isLoading } = useAuthStore();
@@ -71,38 +72,68 @@ function Router() {
       <Route path="/register">
         {isAuthenticated ? <Redirect to="/dashboard" /> : <RegisterPage />}
       </Route>
-      
+
       <Route path="/dashboard">
-        <ProtectedRoute component={DashboardPage} />
+        <ProtectedRoute
+          component={DashboardPage}
+          roles={["customer", "superadmin", "admin", "teknisi"]}
+        />
       </Route>
       <Route path="/monitoring">
-        <ProtectedRoute component={MonitoringPage} />
+        <ProtectedRoute
+          component={MonitoringPage}
+          roles={["customer", "superadmin", "admin"]}
+        />
       </Route>
       <Route path="/robots">
-        <ProtectedRoute component={RobotsPage} />
-      </Route>
-      <Route path="/shop" component={ShopPage} />
-      <Route path="/forum" component={ForumPage} />
-      <Route path="/maintenance">
-        <ProtectedRoute component={MaintenancePage} roles={["teknisi", "admin", "superadmin"]} />
+        <ProtectedRoute
+          component={RobotsPage}
+          roles={["customer", "superadmin", "admin", "teknisi"]}
+        />
       </Route>
       <Route path="/profile">
         <ProtectedRoute component={ProfilePage} />
       </Route>
-      
+      <Route path="/shop" component={ShopPage} />
+      <Route path="/forum" component={ForumPage} />
+      <Route path="/maintenance">
+        <ProtectedRoute
+          component={MaintenancePage}
+          roles={["teknisi", "admin", "superadmin"]}
+        />
+      </Route>
+      <Route path="/profile">
+        <ProtectedRoute component={ProfilePage} />
+      </Route>
+
       <Route path="/admin/users">
-        <ProtectedRoute component={AdminUsersPage} roles={["admin", "superadmin"]} />
+        <ProtectedRoute
+          component={AdminUsersPage}
+          roles={["admin", "superadmin"]}
+        />
       </Route>
       <Route path="/admin/products">
-        <ProtectedRoute component={AdminProductsPage} roles={["admin", "superadmin"]} />
+        <ProtectedRoute
+          component={AdminProductsPage}
+          roles={["admin", "superadmin"]}
+        />
+      </Route>
+      <Route path="/admin/robots">
+        <ProtectedRoute
+          component={AdminRobotsPage}
+          roles={["admin", "superadmin"]}
+        />
       </Route>
       <Route path="/admin/orders">
-        <ProtectedRoute component={AdminOrdersPage} roles={["admin", "superadmin"]} />
+        <ProtectedRoute
+          component={AdminOrdersPage}
+          roles={["admin", "superadmin"]}
+        />
       </Route>
       <Route path="/admin/logs">
         <ProtectedRoute component={AdminLogsPage} roles={["superadmin"]} />
       </Route>
-      
+
       <Route component={NotFound} />
     </Switch>
   );
