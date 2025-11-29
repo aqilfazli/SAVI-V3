@@ -1,5 +1,8 @@
-// Dynamically import 'pg' to be compatible with multiple packaging layouts (CJS/ESM/default)
-const pgModule = await import("pg");
+// Use require to load 'pg' for CommonJS build output. This avoids top-level await
+// which esbuild rejects when outputting CJS.
+/* eslint-disable @typescript-eslint/no-var-requires */
+declare const require: any;
+const pgModule = require("pg");
 const Pool: any = pgModule.Pool ?? pgModule.default?.Pool ?? pgModule.default ?? pgModule;
 import { drizzle } from "drizzle-orm/node-postgres";
 
