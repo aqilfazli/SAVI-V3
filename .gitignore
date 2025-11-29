@@ -6,4 +6,4 @@ vite.config.ts.*
 *.tar.gz
 .env
 
-server/storage
+server/storage/*
