@@ -677,8 +677,8 @@ export async function registerRoutes(
     }
   });
 
-  // Upload avatar and save to client/public/image/profile
-  const storageDir = path.resolve(process.cwd(), "client", "public", "image", "profile");
+  // Upload avatar and save to server/public/image/profile (served by server/static.ts)
+  const storageDir = path.resolve(process.cwd(), "server", "public", "image", "profile");
   const diskStorage = multer.diskStorage({
     destination: async (_req, _file, cb) => {
       try {
