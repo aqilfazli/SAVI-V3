@@ -14,6 +14,7 @@ import {
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
+import { PostgresStorage } from "./postgresStorage";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -580,4 +581,5 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+const usePostgres = Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.length > 0);
+export const storage = usePostgres ? new PostgresStorage() : new MemStorage();

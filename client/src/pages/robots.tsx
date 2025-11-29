@@ -1,16 +1,22 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthStore } from "@/lib/auth-store";
-import { 
-  Bot, 
-  Battery, 
-  MapPin, 
+import {
+  Bot,
+  Battery,
+  MapPin,
   Activity,
   Leaf,
   Package,
@@ -18,16 +24,35 @@ import {
   AlertTriangle,
   CheckCircle,
   Zap,
-  Wrench
+  Wrench,
 } from "lucide-react";
 import type { Robot } from "@shared/schema";
 
-const statusConfig: Record<string, { color: string; bgColor: string; icon: any }> = {
+const statusConfig: Record<
+  string,
+  { color: string; bgColor: string; icon: any }
+> = {
   active: { color: "text-primary", bgColor: "bg-primary/10", icon: Activity },
-  idle: { color: "text-muted-foreground", bgColor: "bg-muted", icon: CheckCircle },
-  charging: { color: "text-yellow-500", bgColor: "bg-yellow-500/10", icon: Zap },
-  maintenance: { color: "text-orange-500", bgColor: "bg-orange-500/10", icon: Wrench },
-  error: { color: "text-destructive", bgColor: "bg-destructive/10", icon: AlertTriangle },
+  idle: {
+    color: "text-muted-foreground",
+    bgColor: "bg-muted",
+    icon: CheckCircle,
+  },
+  charging: {
+    color: "text-yellow-500",
+    bgColor: "bg-yellow-500/10",
+    icon: Zap,
+  },
+  maintenance: {
+    color: "text-orange-500",
+    bgColor: "bg-orange-500/10",
+    icon: Wrench,
+  },
+  error: {
+    color: "text-destructive",
+    bgColor: "bg-destructive/10",
+    icon: AlertTriangle,
+  },
 };
 
 function RobotCard({ robot }: { robot: Robot }) {
@@ -36,11 +61,25 @@ function RobotCard({ robot }: { robot: Robot }) {
   const StatusIcon = config.icon;
 
   return (
-    <Card className={robot.status === 'active' ? 'border-primary/30' : robot.status === 'error' ? 'border-destructive/30' : ''}>
+    <Card
+      className={
+        robot.status === "active"
+          ? "border-primary/30"
+          : robot.status === "error"
+          ? "border-destructive/30"
+          : ""
+      }
+    >
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className={`w-12 h-12 rounded-full ${config.bgColor} flex items-center justify-center ${robot.status === 'active' ? 'robot-active' : ''}`}>
+            <div
+              className={`w-12 h-12 rounded-full ${
+                config.bgColor
+              } flex items-center justify-center ${
+                robot.status === "active" ? "robot-active" : ""
+              }`}
+            >
               <Bot className={`w-6 h-6 ${config.color}`} />
             </div>
             <div>
@@ -48,8 +87,14 @@ function RobotCard({ robot }: { robot: Robot }) {
               <CardDescription>{robot.serialNumber}</CardDescription>
             </div>
           </div>
-          <Badge 
-            variant={robot.status === 'active' ? 'default' : robot.status === 'error' ? 'destructive' : 'secondary'}
+          <Badge
+            variant={
+              robot.status === "active"
+                ? "default"
+                : robot.status === "error"
+                ? "destructive"
+                : "secondary"
+            }
             className="flex items-center gap-1"
           >
             <StatusIcon className="w-3 h-3" />
@@ -63,7 +108,9 @@ function RobotCard({ robot }: { robot: Robot }) {
             <MapPin className="w-4 h-4 text-muted-foreground" />
             <div>
               <p className="text-xs text-muted-foreground">Location</p>
-              <p className="text-sm font-medium">{robot.location || 'Unknown'}</p>
+              <p className="text-sm font-medium">
+                {robot.location || "Unknown"}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -71,8 +118,13 @@ function RobotCard({ robot }: { robot: Robot }) {
             <div>
               <p className="text-xs text-muted-foreground">Battery</p>
               <div className="flex items-center gap-2">
-                <Progress value={robot.batteryLevel || 0} className="w-16 h-2" />
-                <span className="text-sm font-medium">{robot.batteryLevel}%</span>
+                <Progress
+                  value={robot.batteryLevel || 0}
+                  className="w-16 h-2"
+                />
+                <span className="text-sm font-medium">
+                  {robot.batteryLevel}%
+                </span>
               </div>
             </div>
           </div>
@@ -85,7 +137,10 @@ function RobotCard({ robot }: { robot: Robot }) {
           </div>
         )}
 
-        {(robot.plantHeight || robot.leafColor || robot.leafCount || robot.basketFill !== null) && (
+        {(robot.plantHeight ||
+          robot.leafColor ||
+          robot.leafCount ||
+          robot.basketFill !== null) && (
           <div className="grid grid-cols-2 gap-3 pt-2 border-t">
             {robot.plantHeight && (
               <div className="flex items-center gap-2">
@@ -98,13 +153,18 @@ function RobotCard({ robot }: { robot: Robot }) {
             )}
             {robot.leafColor && (
               <div className="flex items-center gap-2">
-                <div 
+                <div
                   className="w-4 h-4 rounded-full border"
-                  style={{ backgroundColor: robot.leafColor === 'green' ? '#22c55e' : robot.leafColor }}
+                  style={{
+                    backgroundColor:
+                      robot.leafColor === "green" ? "#22c55e" : robot.leafColor,
+                  }}
                 />
                 <div>
                   <p className="text-xs text-muted-foreground">Leaf Color</p>
-                  <p className="text-sm font-medium capitalize">{robot.leafColor}</p>
+                  <p className="text-sm font-medium capitalize">
+                    {robot.leafColor}
+                  </p>
                 </div>
               </div>
             )}
@@ -113,7 +173,9 @@ function RobotCard({ robot }: { robot: Robot }) {
                 <Leaf className="w-4 h-4 text-primary" />
                 <div>
                   <p className="text-xs text-muted-foreground">Leaf Count</p>
-                  <p className="text-sm font-medium">{robot.leafCount} leaves</p>
+                  <p className="text-sm font-medium">
+                    {robot.leafCount} leaves
+                  </p>
                 </div>
               </div>
             )}
@@ -124,7 +186,9 @@ function RobotCard({ robot }: { robot: Robot }) {
                   <p className="text-xs text-muted-foreground">Basket Fill</p>
                   <div className="flex items-center gap-2">
                     <Progress value={robot.basketFill} className="w-12 h-2" />
-                    <span className="text-sm font-medium">{robot.basketFill}%</span>
+                    <span className="text-sm font-medium">
+                      {robot.basketFill}%
+                    </span>
                   </div>
                 </div>
               </div>
@@ -136,16 +200,20 @@ function RobotCard({ robot }: { robot: Robot }) {
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Calendar className="w-3 h-3" />
             {robot.nextMaintenance ? (
-              <span>Next maintenance: {new Date(robot.nextMaintenance).toLocaleDateString()}</span>
+              <span>
+                Next maintenance:{" "}
+                {new Date(robot.nextMaintenance).toLocaleDateString()}
+              </span>
             ) : (
               <span>No maintenance scheduled</span>
             )}
           </div>
-          {hasRole('teknisi', 'admin', 'superadmin') && robot.status === 'error' && (
-            <Button size="sm" variant="destructive">
-              Start Diagnosis
-            </Button>
-          )}
+          {hasRole("teknisi", "admin", "superadmin") &&
+            robot.status === "error" && (
+              <Button size="sm" variant="destructive">
+                Start Diagnosis
+              </Button>
+            )}
         </div>
       </CardContent>
     </Card>
@@ -154,27 +222,34 @@ function RobotCard({ robot }: { robot: Robot }) {
 
 export default function RobotsPage() {
   const [wsRobots, setWsRobots] = useState<Robot[]>([]);
-  
+
   const { data: initialRobots, isLoading } = useQuery<Robot[]>({
-    queryKey: ['/api/robots'],
+    queryKey: ["/api/robots"],
   });
 
+  console.log("Initial robots data:", initialRobots);
+
   useEffect(() => {
-    const ws = new WebSocket(`wss://${window.location.host}/ws`);
+    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'get_robots' }));
+      ws.send(JSON.stringify({ type: "get_robots" }));
     };
 
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
-        if (message.type === 'robot_update') {
+        if (message.type === "robot_update") {
           setWsRobots(message.data);
         }
       } catch (e) {
-        console.error('WebSocket error:', e);
+        console.error("WebSocket error:", e);
       }
+    };
+
+    ws.onerror = () => {
+      console.log("WebSocket error, using HTTP fallback");
     };
 
     return () => {
@@ -182,7 +257,7 @@ export default function RobotsPage() {
     };
   }, []);
 
-  const robots = wsRobots.length > 0 ? wsRobots : (initialRobots || []);
+  const robots = wsRobots.length > 0 ? wsRobots : initialRobots || [];
 
   const statusCounts = robots.reduce((acc, robot) => {
     acc[robot.status] = (acc[robot.status] || 0) + 1;
@@ -193,7 +268,7 @@ export default function RobotsPage() {
     return (
       <Layout title="Robot Status">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map(i => (
+          {[1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-72" />
           ))}
         </div>
@@ -221,14 +296,23 @@ export default function RobotsPage() {
           {Object.entries(statusConfig).map(([status, config]) => {
             const Icon = config.icon;
             return (
-              <Card key={status} className={statusCounts[status] ? '' : 'opacity-50'}>
+              <Card
+                key={status}
+                className={statusCounts[status] ? "" : "opacity-50"}
+              >
                 <CardContent className="p-4 flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-full ${config.bgColor} flex items-center justify-center`}>
+                  <div
+                    className={`w-10 h-10 rounded-full ${config.bgColor} flex items-center justify-center`}
+                  >
                     <Icon className={`w-5 h-5 ${config.color}`} />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{statusCounts[status] || 0}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{status}</p>
+                    <p className="text-2xl font-bold">
+                      {statusCounts[status] || 0}
+                    </p>
+                    <p className="text-xs text-muted-foreground capitalize">
+                      {status}
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -237,9 +321,9 @@ export default function RobotsPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {robots.map(robot => (
-            <RobotCard key={robot.id} robot={robot} />
-          ))}
+          {robots.map((robot) => {
+            return <RobotCard key={robot.id} robot={robot} />;
+          })}
         </div>
 
         {robots.length === 0 && (

@@ -1,13 +1,15 @@
 import { initializeApp } from "firebase/app";
 
+const env = import.meta.env as any;
+
 const firebaseConfig = {
-  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
-  authDomain: "savi-v3.firebaseapp.com",
-  projectId: "savi-v3",
-  storageBucket: "savi-v3.firebasestorage.app",
-  messagingSenderId: "387544284910",
-  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
-  measurementId: "G-X2Z3YNE7FM"
+  apiKey: "AIzaSyCredxatxc1elz8BtbOcTta2sCs2_JWVec",
+  authDomain: "pemweb10.firebaseapp.com",
+  projectId: "pemweb10",
+  storageBucket: "pemweb10.firebasestorage.app",
+  messagingSenderId: "503670170448",
+  appId: "1:503670170448:web:d72d92766a631c07e08255",
+  measurementId: "G-LEG96L3ZYM",
 };
 
 export const firebaseApp = initializeApp(firebaseConfig);

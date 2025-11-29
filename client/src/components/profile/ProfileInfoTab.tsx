@@ -3,26 +3,28 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Upload } from "lucide-react";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { initializeApp } from "firebase/app";
-
-const firebaseConfig = {
-  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
-  authDomain: "savi-v3.firebaseapp.com",
-  projectId: "savi-v3",
-  storageBucket: "savi-v3.firebasestorage.app",
-  messagingSenderId: "387544284910",
-  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
-  measurementId: "G-X2Z3YNE7FM"
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
+import { firebaseApp } from "@/lib/firebase-config";
 
 const profileSchema = z.object({
   fullName: z.string().min(1, "Nama lengkap diperlukan"),
@@ -40,7 +42,9 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(user.avatar || null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(
+    user.avatar || null
+  );
 
   const form = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
@@ -130,7 +134,9 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
       <Card>
         <CardHeader>
           <CardTitle>Foto Profil</CardTitle>
-          <CardDescription>Upload foto profil baru (JPG, PNG max 5MB)</CardDescription>
+          <CardDescription>
+            Upload foto profil baru (JPG, PNG max 5MB)
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center gap-4">
@@ -148,7 +154,13 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
                   data-testid="button-upload-photo"
                 >
                   {isUploading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {isUploading ? "Uploading..." : <><Upload className="w-4 h-4" /> Upload Foto</>}
+                  {isUploading ? (
+                    "Uploading..."
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4" /> Upload Foto
+                    </>
+                  )}
                 </Button>
                 <input
                   type="file"
@@ -178,7 +190,11 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
                   <FormItem>
                     <FormLabel>Nama Lengkap</FormLabel>
                     <FormControl>
-                      <Input placeholder="John Doe" data-testid="input-fullname" {...field} />
+                      <Input
+                        placeholder="John Doe"
+                        data-testid="input-fullname"
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -207,10 +223,16 @@ export function ProfileInfoTab({ user, onUpdate }: ProfileInfoTabProps) {
               <div>
                 <FormLabel>Email</FormLabel>
                 <Input value={user.email} disabled className="mt-2 bg-muted" />
-                <p className="text-xs text-muted-foreground mt-1">Email tidak dapat diubah</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Email tidak dapat diubah
+                </p>
               </div>
 
-              <Button type="submit" disabled={isLoading} data-testid="button-save-profile">
+              <Button
+                type="submit"
+                disabled={isLoading}
+                data-testid="button-save-profile"
+              >
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
                 {isLoading ? "Menyimpan..." : "Simpan Perubahan"}
               </Button>

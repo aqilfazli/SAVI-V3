@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
@@ -5,6 +6,16 @@ import { createServer } from "http";
 
 const app = express();
 const httpServer = createServer(app);
+
+// Log incoming Upgrade requests to help debug HMR / WebSocket handshakes
+httpServer.on("upgrade", (req, socket, head) => {
+  try {
+    const url = req.url || "";
+    log(`HTTP upgrade request for: ${url}`, "http-upgrade");
+  } catch (e) {
+    console.error("Failed to log upgrade event", e);
+  }
+});
 
 declare module "http" {
   interface IncomingMessage {
@@ -67,7 +78,9 @@ app.use((req, res, next) => {
     const message = err.message || "Internal Server Error";
 
     res.status(status).json({ message });
-    throw err;
+    // Log the error but do not re-throw — in development re-throwing crashes
+    // the process which causes `tsx` to restart repeatedly (infinite loop).
+    console.error("Express error middleware:", err);
   });
 
   // importantly only setup vite in development and after
@@ -85,14 +98,24 @@ app.use((req, res, next) => {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || "5000", 10);
-  httpServer.listen(
-    {
-      port,
-      host: "0.0.0.0",
-      reusePort: true,
-    },
-    () => {
-      log(`serving on port ${port}`);
-    },
-  );
+
+  // `reusePort` is not supported on some platforms (notably Windows).
+  // Only enable it when the platform supports it to avoid ENOTSUP errors.
+  const listenOptions: any = { port, host: "0.0.0.0" };
+  if (process.platform !== "win32") {
+    listenOptions.reusePort = true;
+  }
+
+  httpServer.listen(listenOptions, () => {
+    log(`serving on port ${port}`);
+  });
 })();
+
+// Global handlers to log uncaught errors and rejections during development
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception:", err);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled Rejection:", reason);
+});

@@ -4,27 +4,37 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Leaf, ArrowLeft, Loader2 } from "lucide-react";
 import { initializeApp } from "firebase/app";
 import { getAuth, createUserWithEmailAndPassword } from "firebase/auth";
+import { firebaseApp } from "@/lib/firebase-config";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
-  authDomain: "savi-v3.firebaseapp.com",
-  projectId: "savi-v3",
-  storageBucket: "savi-v3.firebasestorage.app",
-  messagingSenderId: "387544284910",
-  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
-  measurementId: "G-X2Z3YNE7FM"
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
 const firebaseAuth = getAuth(firebaseApp);
 
 const registerSchema = z.object({
@@ -62,6 +72,9 @@ export default function RegisterPage() {
       );
 
       // Sync with backend
+      const idToken = await userCredential.user.getIdToken();
+
+      // Sync with backend (include Firebase ID token so server can issue JWTs)
       const syncResponse = await fetch("/api/auth/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -70,6 +83,7 @@ export default function RegisterPage() {
           email: data.email,
           role: data.role,
           fullName: data.fullName,
+          idToken,
         }),
       });
 
@@ -131,7 +145,10 @@ export default function RegisterPage() {
 
           <CardContent>
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              <form
+                onSubmit={form.handleSubmit(onSubmit)}
+                className="space-y-4"
+              >
                 <FormField
                   control={form.control}
                   name="email"
@@ -194,15 +211,22 @@ export default function RegisterPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Tipe Akun</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                      >
                         <FormControl>
                           <SelectTrigger data-testid="select-role">
                             <SelectValue placeholder="Pilih tipe akun" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="customer">Customer (Pembeli)</SelectItem>
-                          <SelectItem value="teknisi">Teknisi (Perlu Verifikasi Admin)</SelectItem>
+                          <SelectItem value="customer">
+                            Customer (Pembeli)
+                          </SelectItem>
+                          <SelectItem value="teknisi">
+                            Teknisi (Perlu Verifikasi Admin)
+                          </SelectItem>
                         </SelectContent>
                       </Select>
                       <FormMessage />
@@ -216,7 +240,9 @@ export default function RegisterPage() {
                   disabled={isLoading}
                   data-testid="button-register"
                 >
-                  {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isLoading && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
                   {isLoading ? "Registering..." : "Register"}
                 </Button>
               </form>
@@ -227,7 +253,10 @@ export default function RegisterPage() {
             <p className="text-sm text-muted-foreground text-center w-full">
               Sudah punya akun?{" "}
               <Link href="/login">
-                <button className="text-green-600 hover:underline font-medium" data-testid="link-login">
+                <button
+                  className="text-green-600 hover:underline font-medium"
+                  data-testid="link-login"
+                >
                   Login sekarang
                 </button>
               </Link>

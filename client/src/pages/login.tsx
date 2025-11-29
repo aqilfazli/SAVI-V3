@@ -4,8 +4,22 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
@@ -14,18 +28,8 @@ import { Leaf, ArrowLeft, Loader2, AlertCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { initializeApp } from "firebase/app";
 import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { firebaseApp } from "@/lib/firebase-config";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDg5y2R5hkBomeNB-hyQYlb41R5aYzSt2k",
-  authDomain: "savi-v3.firebaseapp.com",
-  projectId: "savi-v3",
-  storageBucket: "savi-v3.firebasestorage.app",
-  messagingSenderId: "387544284910",
-  appId: "1:387544284910:web:bcd91804a888c2ead5fdff",
-  measurementId: "G-X2Z3YNE7FM"
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
 const firebaseAuth = getAuth(firebaseApp);
 
 const loginSchema = z.object({
@@ -40,7 +44,10 @@ export default function LoginPage() {
   const { toast } = useToast();
   const { login } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ type: "error" | "warning"; message: string } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: "error" | "warning";
+    message: string;
+  } | null>(null);
 
   const form = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -70,6 +77,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           uid: userCredential.user.uid,
           email: userCredential.user.email,
+          idToken,
         }),
       });
 
@@ -88,7 +96,8 @@ export default function LoginPage() {
       if (syncData.user.status === "pending") {
         setStatusMessage({
           type: "warning",
-          message: "Akun sedang menunggu verifikasi admin. Silakan hubungi administrator.",
+          message:
+            "Akun sedang menunggu verifikasi admin. Silakan hubungi administrator.",
         });
         await signOut(firebaseAuth);
         return;
@@ -103,8 +112,21 @@ export default function LoginPage() {
         return;
       }
 
-      // Store in auth store (with Firebase ID token instead of JWT)
-      login(syncData.user, idToken);
+      // Require server-issued JWTs for API access. If backend did not return
+      // access/refresh tokens, fail the login — falling back to Firebase idToken
+      // will cause API calls protected by server JWTs to 403.
+      if (syncData.accessToken && syncData.refreshToken) {
+        login(syncData.user, syncData.accessToken, syncData.refreshToken);
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Login Failed",
+          description:
+            "Backend did not return server access tokens. Please try again or contact the administrator.",
+        });
+        await signOut(firebaseAuth);
+        return;
+      }
       setLocation("/dashboard");
     } catch (error: any) {
       toast({
@@ -144,14 +166,22 @@ export default function LoginPage() {
 
           <CardContent>
             {statusMessage && (
-              <Alert variant={statusMessage.type === "error" ? "destructive" : "default"} className="mb-4">
+              <Alert
+                variant={
+                  statusMessage.type === "error" ? "destructive" : "default"
+                }
+                className="mb-4"
+              >
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>{statusMessage.message}</AlertDescription>
               </Alert>
             )}
 
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              <form
+                onSubmit={form.handleSubmit(onSubmit)}
+                className="space-y-4"
+              >
                 <FormField
                   control={form.control}
                   name="email"
@@ -196,7 +226,9 @@ export default function LoginPage() {
                   disabled={isLoading}
                   data-testid="button-login"
                 >
-                  {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isLoading && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
                   {isLoading ? "Logging in..." : "Login"}
                 </Button>
               </form>
@@ -207,7 +239,10 @@ export default function LoginPage() {
             <p className="text-sm text-muted-foreground text-center">
               Belum punya akun?{" "}
               <Link href="/register">
-                <button className="text-green-600 hover:underline font-medium" data-testid="link-register">
+                <button
+                  className="text-green-600 hover:underline font-medium"
+                  data-testid="link-register"
+                >
                   Daftar sekarang
                 </button>
               </Link>

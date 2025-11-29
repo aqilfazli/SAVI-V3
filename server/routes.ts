@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { storage } from "./storage";
+import { verifyIdToken } from "./firebase";
 import { 
   loginSchema, 
   registerSchema, 
@@ -20,8 +21,8 @@ import { z } from "zod";
 
 const JWT_SECRET = process.env.JWT_SECRET || "savi-secret-key-2024";
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || "savi-refresh-secret-key-2024";
-const ACCESS_TOKEN_EXPIRY = "15m";
-const REFRESH_TOKEN_EXPIRY = "7d";
+const ACCESS_TOKEN_EXPIRY = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
+const REFRESH_TOKEN_EXPIRY = process.env.REFRESH_TOKEN_EXPIRES_IN || "7d";
 
 interface AuthRequest extends Request {
   user?: {
@@ -77,6 +78,15 @@ function authenticateToken(req: AuthRequest, res: Response, next: NextFunction) 
     req.user = decoded;
     next();
   } catch (error) {
+    // Enhanced logging for debugging token verification failures in development
+    try {
+      // avoid logging whole token in production; show prefix only
+      const tokenPreview = typeof token === "string" ? `${token.slice(0, 10)}...` : String(token);
+      console.error("Token verification failed:", error instanceof Error ? error.message : error, "tokenPreview:", tokenPreview);
+    } catch (e) {
+      console.error("Token verification logging failed", e);
+    }
+
     return res.status(403).json({ message: "Invalid or expired token" });
   }
 }
@@ -317,7 +327,29 @@ export async function registerRoutes(
         });
       }
 
+      // If client provided a Firebase ID token, verify it and issue server JWTs
+      const idToken = req.body.idToken as string | undefined;
       const { password: _, ...userData } = user;
+
+      if (idToken) {
+        try {
+          const decoded = await verifyIdToken(idToken);
+          // simple sanity check: ensure the token UID/email matches
+          if (decoded.uid !== uid && decoded.email !== email) {
+            return res.status(403).json({ message: "Invalid Firebase token" });
+          }
+
+          // generate server JWTs and persist refresh token
+          const tokens = generateTokens({ id: user.id, username: user.username, role: user.role });
+          await storage.updateUserRefreshToken(user.id, tokens.refreshToken);
+
+          return res.status(200).json({ success: true, user: userData, ...tokens });
+        } catch (err) {
+          console.error("Firebase token verification failed:", err);
+          return res.status(403).json({ message: "Invalid Firebase token" });
+        }
+      }
+
       res.status(200).json({ success: true, user: userData });
     } catch (error) {
       console.error("Auth sync error:", error);
@@ -876,6 +908,12 @@ export async function registerRoutes(
   app.get("/api/forum/threads", async (req, res) => {
     try {
       const threads = await storage.getAllForumThreads();
+      try {
+        console.log("[forum] storage implementation:", (storage as any).constructor?.name || typeof storage);
+        console.log(`[forum] fetched threads count: ${Array.isArray(threads) ? threads.length : 0}`);
+      } catch (e) {
+        console.log("[forum] debug log failed", e);
+      }
       res.json(threads);
     } catch (error) {
       res.status(500).json({ message: "Failed to get threads" });

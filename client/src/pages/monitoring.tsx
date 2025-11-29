@@ -1,11 +1,23 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Thermometer, Droplets, Sun, Sprout, AlertTriangle } from "lucide-react";
+import {
+  Thermometer,
+  Droplets,
+  Sun,
+  Sprout,
+  AlertTriangle,
+} from "lucide-react";
 import { Line } from "react-chartjs-2";
 import {
   Chart as ChartJS,
@@ -31,70 +43,87 @@ ChartJS.register(
   Filler
 );
 
-const sensorConfig: Record<string, { 
-  icon: any; 
-  label: string; 
-  color: string; 
-  bgColor: string; 
-  min: number; 
-  max: number;
-  unit: string;
-}> = {
-  temperature: { 
-    icon: Thermometer, 
-    label: "Temperature", 
-    color: "rgb(239, 68, 68)", 
+const sensorConfig: Record<
+  string,
+  {
+    icon: any;
+    label: string;
+    color: string;
+    bgColor: string;
+    min: number;
+    max: number;
+    unit: string;
+  }
+> = {
+  temperature: {
+    icon: Thermometer,
+    label: "Temperature",
+    color: "rgb(239, 68, 68)",
     bgColor: "rgba(239, 68, 68, 0.1)",
-    min: 20, max: 35, unit: "°C"
+    min: 20,
+    max: 35,
+    unit: "°C",
   },
-  humidity: { 
-    icon: Droplets, 
-    label: "Humidity", 
-    color: "rgb(59, 130, 246)", 
+  humidity: {
+    icon: Droplets,
+    label: "Humidity",
+    color: "rgb(59, 130, 246)",
     bgColor: "rgba(59, 130, 246, 0.1)",
-    min: 40, max: 80, unit: "%"
+    min: 40,
+    max: 80,
+    unit: "%",
   },
-  soil_moisture: { 
-    icon: Sprout, 
-    label: "Soil Moisture", 
-    color: "rgb(34, 197, 94)", 
+  soil_moisture: {
+    icon: Sprout,
+    label: "Soil Moisture",
+    color: "rgb(34, 197, 94)",
     bgColor: "rgba(34, 197, 94, 0.1)",
-    min: 30, max: 70, unit: "%"
+    min: 30,
+    max: 70,
+    unit: "%",
   },
-  light: { 
-    icon: Sun, 
-    label: "Light Intensity", 
-    color: "rgb(234, 179, 8)", 
+  light: {
+    icon: Sun,
+    label: "Light Intensity",
+    color: "rgb(234, 179, 8)",
     bgColor: "rgba(234, 179, 8, 0.1)",
-    min: 5000, max: 15000, unit: "lux"
+    min: 5000,
+    max: 15000,
+    unit: "lux",
   },
 };
 
-function SensorChart({ 
-  data, 
-  sensorType, 
-  timeRange 
-}: { 
-  data: SensorData[]; 
-  sensorType: string; 
+function SensorChart({
+  data,
+  sensorType,
+  timeRange,
+}: {
+  data: SensorData[];
+  sensorType: string;
   timeRange: string;
 }) {
   const config = sensorConfig[sensorType];
-  
+
   const filteredData = data
-    .filter(d => d.sensorType === sensorType)
-    .sort((a, b) => new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime())
+    .filter((d) => d.sensorType === sensorType)
+    .sort(
+      (a, b) =>
+        new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime()
+    )
     .slice(-24);
 
   const chartData = {
-    labels: filteredData.map(d => {
+    labels: filteredData.map((d) => {
       const date = new Date(d.createdAt!);
-      return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      return date.toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
     }),
     datasets: [
       {
         label: config.label,
-        data: filteredData.map(d => parseFloat(d.value)),
+        data: filteredData.map((d) => parseFloat(d.value)),
         borderColor: config.color,
         backgroundColor: config.bgColor,
         fill: true,
@@ -114,7 +143,8 @@ function SensorChart({
       },
       tooltip: {
         callbacks: {
-          label: (context: any) => `${context.parsed.y.toFixed(1)}${config.unit}`,
+          label: (context: any) =>
+            `${context.parsed.y.toFixed(1)}${config.unit}`,
         },
       },
     },
@@ -123,7 +153,7 @@ function SensorChart({
         min: config.min * 0.8,
         max: config.max * 1.2,
         grid: {
-          color: 'rgba(0, 0, 0, 0.05)',
+          color: "rgba(0, 0, 0, 0.05)",
         },
       },
       x: {
@@ -141,14 +171,14 @@ function SensorChart({
   );
 }
 
-function SensorCard({ 
-  sensorType, 
-  latestValue, 
+function SensorCard({
+  sensorType,
+  latestValue,
   isNormal,
   data,
-}: { 
-  sensorType: string; 
-  latestValue: string; 
+}: {
+  sensorType: string;
+  latestValue: string;
   isNormal: boolean;
   data: SensorData[];
 }) {
@@ -156,11 +186,11 @@ function SensorCard({
   const Icon = config.icon;
 
   return (
-    <Card className={`${isNormal ? '' : 'border-destructive/50'}`}>
+    <Card className={`${isNormal ? "" : "border-destructive/50"}`}>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div 
+            <div
               className="w-10 h-10 rounded-full flex items-center justify-center"
               style={{ backgroundColor: config.bgColor }}
             >
@@ -172,8 +202,14 @@ function SensorCard({
             </div>
           </div>
           <div className="text-right">
-            <p className="text-2xl font-bold">{parseFloat(latestValue).toFixed(1)}{config.unit}</p>
-            <Badge variant={isNormal ? "default" : "destructive"} className="mt-1">
+            <p className="text-2xl font-bold">
+              {parseFloat(latestValue).toFixed(1)}
+              {config.unit}
+            </p>
+            <Badge
+              variant={isNormal ? "default" : "destructive"}
+              className="mt-1"
+            >
               {isNormal ? "Normal" : "Warning"}
             </Badge>
           </div>
@@ -188,36 +224,37 @@ function SensorCard({
 
 export default function MonitoringPage() {
   const [wsData, setWsData] = useState<SensorData[]>([]);
-  
+
   const { data: initialSensors, isLoading } = useQuery<SensorData[]>({
-    queryKey: ['/api/sensors'],
+    queryKey: ["/api/sensors"],
   });
 
   const { data: robots } = useQuery<Robot[]>({
-    queryKey: ['/api/robots'],
+    queryKey: ["/api/robots"],
   });
 
   useEffect(() => {
-    const ws = new WebSocket(`wss://${window.location.host}/ws`);
+    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
 
     ws.onopen = () => {
-      console.log('WebSocket connected');
-      ws.send(JSON.stringify({ type: 'get_latest_sensors' }));
+      console.log("WebSocket connected");
+      ws.send(JSON.stringify({ type: "get_latest_sensors" }));
     };
 
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
-        if (message.type === 'sensor_update') {
+        if (message.type === "sensor_update") {
           setWsData(message.data);
         }
       } catch (e) {
-        console.error('WebSocket message error:', e);
+        console.error("WebSocket message error:", e);
       }
     };
 
     ws.onerror = () => {
-      console.log('WebSocket error, using HTTP fallback');
+      console.log("WebSocket error, using HTTP fallback");
     };
 
     return () => {
@@ -225,22 +262,25 @@ export default function MonitoringPage() {
     };
   }, []);
 
-  const sensorData = wsData.length > 0 ? wsData : (initialSensors || []);
+  const sensorData = wsData.length > 0 ? wsData : initialSensors || [];
 
   const latestByType = sensorData.reduce((acc, sensor) => {
-    if (!acc[sensor.sensorType] || new Date(sensor.createdAt!) > new Date(acc[sensor.sensorType].createdAt!)) {
+    if (
+      !acc[sensor.sensorType] ||
+      new Date(sensor.createdAt!) > new Date(acc[sensor.sensorType].createdAt!)
+    ) {
       acc[sensor.sensorType] = sensor;
     }
     return acc;
   }, {} as Record<string, SensorData>);
 
-  const hasWarning = Object.values(latestByType).some(s => !s.isNormal);
+  const hasWarning = Object.values(latestByType).some((s) => !s.isNormal);
 
   if (isLoading) {
     return (
       <Layout title="Monitoring">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {[1, 2, 3, 4].map(i => (
+          {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-80" />
           ))}
         </div>
@@ -258,7 +298,8 @@ export default function MonitoringPage() {
               <div>
                 <p className="font-medium text-destructive">Sensor Alert</p>
                 <p className="text-sm text-muted-foreground">
-                  Some sensor values are outside normal range. Please check the details below.
+                  Some sensor values are outside normal range. Please check the
+                  details below.
                 </p>
               </div>
             </CardContent>
@@ -301,7 +342,7 @@ export default function MonitoringPage() {
             </div>
           </TabsContent>
 
-          {Object.keys(sensorConfig).map(type => (
+          {Object.keys(sensorConfig).map((type) => (
             <TabsContent key={type} value={type}>
               <div className="max-w-3xl">
                 <SensorCard

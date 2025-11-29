@@ -4,29 +4,51 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
 import { queryClient } from "@/lib/queryClient";
-import { 
-  MessageSquare, 
-  Plus, 
-  Eye, 
+import {
+  MessageSquare,
+  Plus,
+  Eye,
   Clock,
   Pin,
   Lock,
   Search,
   ArrowLeft,
   Send,
-  Trash2
+  Trash2,
 } from "lucide-react";
 import type { ForumThread, ForumComment, User } from "@shared/schema";
 
@@ -43,7 +65,13 @@ const commentSchema = z.object({
 type ThreadForm = z.infer<typeof threadSchema>;
 type CommentForm = z.infer<typeof commentSchema>;
 
-function ThreadCard({ thread, onClick }: { thread: ForumThread; onClick: () => void }) {
+function ThreadCard({
+  thread,
+  onClick,
+}: {
+  thread: ForumThread;
+  onClick: () => void;
+}) {
   return (
     <Card className="hover-elevate cursor-pointer" onClick={onClick}>
       <CardHeader className="pb-3">
@@ -56,9 +84,7 @@ function ThreadCard({ thread, onClick }: { thread: ForumThread; onClick: () => v
             </Avatar>
             <div>
               <div className="flex items-center gap-2">
-                {thread.isPinned && (
-                  <Pin className="w-3 h-3 text-primary" />
-                )}
+                {thread.isPinned && <Pin className="w-3 h-3 text-primary" />}
                 {thread.isLocked && (
                   <Lock className="w-3 h-3 text-muted-foreground" />
                 )}
@@ -86,18 +112,18 @@ function ThreadCard({ thread, onClick }: { thread: ForumThread; onClick: () => v
         </div>
         <div className="flex items-center gap-1">
           <Clock className="w-3 h-3" />
-          {new Date(thread.updatedAt!).toLocaleTimeString()}
+          {new Date(thread.createdAt!).toLocaleDateString()}
         </div>
       </CardFooter>
     </Card>
   );
 }
 
-function ThreadDetail({ 
-  thread, 
-  onBack 
-}: { 
-  thread: ForumThread & { comments?: ForumComment[] }; 
+function ThreadDetail({
+  thread,
+  onBack,
+}: {
+  thread: ForumThread & { comments?: ForumComment[] };
   onBack: () => void;
 }) {
   const { toast } = useToast();
@@ -112,9 +138,9 @@ function ThreadDetail({
     mutationFn: async (data: CommentForm) => {
       const response = await fetch(`/api/forum/threads/${thread.id}/comments`, {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify(data),
       });
@@ -122,7 +148,9 @@ function ThreadDetail({
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/forum/threads', thread.id] });
+      queryClient.invalidateQueries({
+        queryKey: ["/api/forum/threads", thread.id],
+      });
       form.reset();
       toast({
         title: "Comment Added",
@@ -142,13 +170,13 @@ function ThreadDetail({
     mutationFn: async () => {
       const response = await fetch(`/api/forum/threads/${thread.id}`, {
         method: "DELETE",
-        headers: { "Authorization": `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!response.ok) throw new Error("Failed to delete thread");
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/forum/threads'] });
+      queryClient.invalidateQueries({ queryKey: ["/api/forum/threads"] });
       onBack();
       toast({
         title: "Thread Deleted",
@@ -159,7 +187,12 @@ function ThreadDetail({
 
   return (
     <div className="space-y-6">
-      <Button variant="ghost" onClick={onBack} className="gap-2" data-testid="button-back-to-threads">
+      <Button
+        variant="ghost"
+        onClick={onBack}
+        className="gap-2"
+        data-testid="button-back-to-threads"
+      >
         <ArrowLeft className="w-4 h-4" />
         Back to Threads
       </Button>
@@ -176,7 +209,9 @@ function ThreadDetail({
               <div>
                 <div className="flex items-center gap-2">
                   {thread.isPinned && <Pin className="w-4 h-4 text-primary" />}
-                  {thread.isLocked && <Lock className="w-4 h-4 text-muted-foreground" />}
+                  {thread.isLocked && (
+                    <Lock className="w-4 h-4 text-muted-foreground" />
+                  )}
                   <CardTitle>{thread.title}</CardTitle>
                 </div>
                 <CardDescription>
@@ -185,11 +220,13 @@ function ThreadDetail({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {thread.category && <Badge variant="secondary">{thread.category}</Badge>}
-              {hasRole('admin', 'superadmin') && (
-                <Button 
-                  size="icon" 
-                  variant="ghost" 
+              {thread.category && (
+                <Badge variant="secondary">{thread.category}</Badge>
+              )}
+              {hasRole("admin", "superadmin") && (
+                <Button
+                  size="icon"
+                  variant="ghost"
                   className="text-destructive"
                   onClick={() => deleteThreadMutation.mutate()}
                   data-testid="button-delete-thread"
@@ -210,9 +247,11 @@ function ThreadDetail({
       </Card>
 
       <div className="space-y-4">
-        <h3 className="font-semibold">Comments ({thread.comments?.length || 0})</h3>
-        
-        {thread.comments?.map(comment => (
+        <h3 className="font-semibold">
+          Comments ({thread.comments?.length || 0})
+        </h3>
+
+        {thread.comments?.map((comment) => (
           <Card key={comment.id}>
             <CardContent className="pt-4">
               <div className="flex items-start gap-3">
@@ -233,14 +272,20 @@ function ThreadDetail({
         {thread.comments?.length === 0 && (
           <Card className="p-6 text-center">
             <MessageSquare className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
-            <p className="text-sm text-muted-foreground">No comments yet. Be the first to comment!</p>
+            <p className="text-sm text-muted-foreground">
+              No comments yet. Be the first to comment!
+            </p>
           </Card>
         )}
 
         {isAuthenticated && !thread.isLocked && (
           <Card>
             <Form {...form}>
-              <form onSubmit={form.handleSubmit((data) => addCommentMutation.mutate(data))}>
+              <form
+                onSubmit={form.handleSubmit((data) =>
+                  addCommentMutation.mutate(data)
+                )}
+              >
                 <CardContent className="pt-4">
                   <FormField
                     control={form.control}
@@ -261,8 +306,8 @@ function ThreadDetail({
                   />
                 </CardContent>
                 <CardFooter>
-                  <Button 
-                    type="submit" 
+                  <Button
+                    type="submit"
                     disabled={addCommentMutation.isPending}
                     data-testid="button-submit-comment"
                   >
@@ -287,12 +332,31 @@ export default function ForumPage() {
   const { isAuthenticated, accessToken } = useAuthStore();
 
   const { data: threads, isLoading } = useQuery<ForumThread[]>({
-    queryKey: ['/api/forum/threads'],
+    queryKey: ["/api/forum/threads"],
+    queryFn: async () => {
+      console.log("[forum] fetching /api/forum/threads");
+      const res = await fetch("/api/forum/threads");
+      if (!res.ok) throw new Error("Failed to fetch threads");
+      const data = await res.json();
+      console.log("[forum] fetched threads", data?.length ?? 0);
+      return data as ForumThread[];
+    },
   });
 
-  const { data: threadDetail } = useQuery<ForumThread & { comments: ForumComment[] }>({
-    queryKey: ['/api/forum/threads', selectedThread],
+  const { data: threadDetail } = useQuery<
+    ForumThread & { comments: ForumComment[] }
+  >({
+    queryKey: ["/api/forum/threads", selectedThread],
     enabled: !!selectedThread,
+    queryFn: async ({ queryKey }) => {
+      const id = String(queryKey[1]);
+      console.log(`[forum] fetching thread ${id}`);
+      const res = await fetch(`/api/forum/threads/${id}`);
+      if (!res.ok) throw new Error("Failed to fetch thread");
+      const data = await res.json();
+      console.log("[forum] fetched thread detail", data);
+      return data as ForumThread & { comments: ForumComment[] };
+    },
   });
 
   const form = useForm<ThreadForm>({
@@ -308,9 +372,9 @@ export default function ForumPage() {
     mutationFn: async (data: ThreadForm) => {
       const response = await fetch("/api/forum/threads", {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify(data),
       });
@@ -318,7 +382,7 @@ export default function ForumPage() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/forum/threads'] });
+      queryClient.invalidateQueries({ queryKey: ["/api/forum/threads"] });
       setIsCreateOpen(false);
       form.reset();
       toast({
@@ -335,16 +399,17 @@ export default function ForumPage() {
     },
   });
 
-  const filteredThreads = threads?.filter(t =>
-    t.title.toLowerCase().includes(search.toLowerCase()) ||
-    t.content.toLowerCase().includes(search.toLowerCase())
+  const filteredThreads = threads?.filter(
+    (t) =>
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      t.content.toLowerCase().includes(search.toLowerCase())
   );
 
   if (isLoading) {
     return (
       <Layout title="Forum">
         <div className="space-y-4">
-          {[1, 2, 3, 4].map(i => (
+          {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-32" />
           ))}
         </div>
@@ -355,7 +420,10 @@ export default function ForumPage() {
   if (selectedThread && threadDetail) {
     return (
       <Layout title="Forum">
-        <ThreadDetail thread={threadDetail} onBack={() => setSelectedThread(null)} />
+        <ThreadDetail
+          thread={threadDetail}
+          onBack={() => setSelectedThread(null)}
+        />
       </Layout>
     );
   }
@@ -383,14 +451,21 @@ export default function ForumPage() {
             </div>
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
               <DialogTrigger asChild>
-                <Button disabled={!isAuthenticated} data-testid="button-new-thread">
+                <Button
+                  disabled={!isAuthenticated}
+                  data-testid="button-new-thread"
+                >
                   <Plus className="w-4 h-4 mr-2" />
                   New Thread
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <Form {...form}>
-                  <form onSubmit={form.handleSubmit((data) => createThreadMutation.mutate(data))}>
+                  <form
+                    onSubmit={form.handleSubmit((data) =>
+                      createThreadMutation.mutate(data)
+                    )}
+                  >
                     <DialogHeader>
                       <DialogTitle>Create New Thread</DialogTitle>
                       <DialogDescription>
@@ -405,7 +480,11 @@ export default function ForumPage() {
                           <FormItem>
                             <FormLabel>Title</FormLabel>
                             <FormControl>
-                              <Input placeholder="Thread title" {...field} data-testid="input-thread-title" />
+                              <Input
+                                placeholder="Thread title"
+                                {...field}
+                                data-testid="input-thread-title"
+                              />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -418,7 +497,11 @@ export default function ForumPage() {
                           <FormItem>
                             <FormLabel>Category (Optional)</FormLabel>
                             <FormControl>
-                              <Input placeholder="e.g., General, Technical, Tips" {...field} data-testid="input-thread-category" />
+                              <Input
+                                placeholder="e.g., General, Technical, Tips"
+                                {...field}
+                                data-testid="input-thread-category"
+                              />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -431,10 +514,10 @@ export default function ForumPage() {
                           <FormItem>
                             <FormLabel>Content</FormLabel>
                             <FormControl>
-                              <Textarea 
-                                placeholder="Write your discussion here..." 
+                              <Textarea
+                                placeholder="Write your discussion here..."
                                 className="min-h-32"
-                                {...field} 
+                                {...field}
                                 data-testid="input-thread-content"
                               />
                             </FormControl>
@@ -444,7 +527,11 @@ export default function ForumPage() {
                       />
                     </div>
                     <DialogFooter>
-                      <Button type="submit" disabled={createThreadMutation.isPending} data-testid="button-create-thread">
+                      <Button
+                        type="submit"
+                        disabled={createThreadMutation.isPending}
+                        data-testid="button-create-thread"
+                      >
                         Create Thread
                       </Button>
                     </DialogFooter>
@@ -461,7 +548,9 @@ export default function ForumPage() {
               <MessageSquare className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-medium mb-2">No Threads Found</h3>
               <p className="text-muted-foreground mb-4">
-                {search ? "Try a different search term." : "Be the first to start a discussion!"}
+                {search
+                  ? "Try a different search term."
+                  : "Be the first to start a discussion!"}
               </p>
               {isAuthenticated && !search && (
                 <Button onClick={() => setIsCreateOpen(true)}>
@@ -471,13 +560,15 @@ export default function ForumPage() {
               )}
             </Card>
           ) : (
-            filteredThreads?.map(thread => (
-              <ThreadCard 
-                key={thread.id} 
-                thread={thread} 
-                onClick={() => setSelectedThread(thread.id)}
-              />
-            ))
+            filteredThreads?.map((thread) => {
+              return (
+                <ThreadCard
+                  key={thread.id}
+                  thread={thread}
+                  onClick={() => setSelectedThread(thread.id)}
+                />
+              );
+            })
           )}
         </div>
       </div>
