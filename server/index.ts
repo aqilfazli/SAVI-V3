@@ -3,6 +3,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { storage } from "./storage";
 import { serveStatic } from "./static";
+import path from "path";
 import { createServer } from "http";
 
 const app = express();
@@ -75,6 +76,17 @@ app.use((req, res, next) => {
 
 (async () => {
   await registerRoutes(httpServer, app);
+
+  // In development serve uploaded images from the server/public/image folder so
+  // the client can load URLs like `/image/products/<file>` while using Vite.
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const imagesPath = path.resolve(process.cwd(), "server", "public", "image");
+      app.use("/image", express.static(imagesPath));
+    } catch (e) {
+      console.warn("Failed to mount /image static middleware", e);
+    }
+  }
 
   try {
     const storageName = (storage as any)?.constructor?.name || typeof storage;

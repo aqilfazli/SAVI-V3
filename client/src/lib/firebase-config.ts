@@ -2,7 +2,7 @@ import { initializeApp } from "firebase/app";
 
 const env = import.meta.env as any;
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyCredxatxc1elz8BtbOcTta2sCs2_JWVec",
   authDomain: "pemweb10.firebaseapp.com",
   projectId: "pemweb10",

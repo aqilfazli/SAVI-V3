@@ -109,13 +109,18 @@ export const robots = pgTable("robots", {
 export const sensorData = pgTable("sensor_data", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   robotId: varchar("robot_id").references(() => robots.id),
-  sensorType: text("sensor_type").notNull(),
-  value: decimal("value", { precision: 10, scale: 2 }).notNull(),
-  unit: text("unit"),
+  // flattened sensor columns: a single row contains all sensor readings at a timestamp
+  temperature: decimal("temperature", { precision: 10, scale: 2 }),
+  humidity: decimal("humidity", { precision: 10, scale: 2 }),
+  soilMoisture: decimal("soil_moisture", { precision: 10, scale: 2 }),
+  light: decimal("light", { precision: 10, scale: 2 }),
   location: text("location"),
-  isNormal: boolean("is_normal").default(true),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// Note: previous schema contained per-sensor rows. Now sensor_data stores all readings in one row.
+
+
 
 export const maintenanceTasks = pgTable("maintenance_tasks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -234,6 +239,7 @@ export const registerSchema = z.object({
 export const createAdminSchema = z.object({
   email: z.string().email("Invalid email"),
   fullName: z.string().optional(),
+  password: z.string().min(8, "Password must be at least 8 characters").optional(),
 });
 
 export const changePasswordSchema = z.object({

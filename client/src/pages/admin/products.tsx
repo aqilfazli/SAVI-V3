@@ -1,30 +1,52 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
 import { queryClient } from "@/lib/queryClient";
-import { 
-  Package, 
-  Search,
-  Plus,
-  Edit2,
-  Trash2,
-  Leaf
-} from "lucide-react";
+import { apiRequest } from "@/lib/auth-store";
+import { Package, Search, Plus, Edit2, Trash2, Leaf } from "lucide-react";
 import type { Product } from "@shared/schema";
 
 const productSchema = z.object({
@@ -48,7 +70,7 @@ export default function AdminProductsPage() {
   const { accessToken } = useAuthStore();
 
   const { data: products, isLoading } = useQuery<Product[]>({
-    queryKey: ['/api/products'],
+    queryKey: ["/api/products"],
   });
 
   const form = useForm<ProductForm>({
@@ -65,23 +87,58 @@ export default function AdminProductsPage() {
     },
   });
 
+  const [createImageFile, setCreateImageFile] = useState<File | null>(null);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+
+  // populate the form when editingProduct changes (use useEffect to avoid render loop)
+  useEffect(() => {
+    if (!editingProduct) return;
+    form.reset({
+      name: editingProduct.name || "",
+      description: editingProduct.description || "",
+      price: String(editingProduct.price ?? ""),
+      stock: editingProduct.stock ?? 0,
+      category: editingProduct.category || "",
+      unit: editingProduct.unit || "kg",
+      isOrganic: !!editingProduct.isOrganic,
+      isActive: !!editingProduct.isActive,
+    });
+  }, [editingProduct]);
+
   const createProductMutation = useMutation({
-    mutationFn: async (data: ProductForm) => {
-      const response = await fetch("/api/products", {
+    mutationFn: async ({
+      data,
+      file,
+    }: {
+      data: ProductForm;
+      file: File | null;
+    }) => {
+      const fd = new FormData();
+      fd.append("name", data.name);
+      if (data.description) fd.append("description", data.description);
+      fd.append("price", String(data.price));
+      fd.append("stock", String(data.stock));
+      if (data.category) fd.append("category", data.category);
+      fd.append("unit", data.unit || "kg");
+      fd.append("isOrganic", data.isOrganic ? "true" : "false");
+      fd.append("isActive", data.isActive ? "true" : "false");
+      if (file) fd.append("image", file);
+
+      const res = await apiRequest("/api/products", {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`
-        },
-        body: JSON.stringify(data),
+        body: fd,
       });
-      if (!response.ok) throw new Error("Failed to create product");
-      return response.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to create product");
+      }
+      return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/products'] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       setIsCreateOpen(false);
       form.reset();
+      setCreateImageFile(null);
       toast({
         title: "Product Created",
         description: "New product has been added.",
@@ -97,21 +154,42 @@ export default function AdminProductsPage() {
   });
 
   const updateProductMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<ProductForm> }) => {
-      const response = await fetch(`/api/products/${id}`, {
+    mutationFn: async ({
+      id,
+      data,
+      file,
+    }: {
+      id: string;
+      data: Partial<ProductForm>;
+      file: File | null;
+    }) => {
+      const fd = new FormData();
+      if (data.name) fd.append("name", String(data.name));
+      if (data.description) fd.append("description", String(data.description));
+      if (data.price !== undefined) fd.append("price", String(data.price));
+      if (data.stock !== undefined) fd.append("stock", String(data.stock));
+      if (data.category) fd.append("category", String(data.category));
+      if (data.unit) fd.append("unit", String(data.unit));
+      if (data.isOrganic !== undefined)
+        fd.append("isOrganic", data.isOrganic ? "true" : "false");
+      if (data.isActive !== undefined)
+        fd.append("isActive", data.isActive ? "true" : "false");
+      if (file) fd.append("image", file);
+
+      const res = await apiRequest(`/api/products/${id}`, {
         method: "PATCH",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`
-        },
-        body: JSON.stringify(data),
+        body: fd,
       });
-      if (!response.ok) throw new Error("Failed to update product");
-      return response.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to update product");
+      }
+      return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/products'] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       setEditingProduct(null);
+      setEditImageFile(null);
       toast({
         title: "Product Updated",
         description: "Product has been updated successfully.",
@@ -123,13 +201,13 @@ export default function AdminProductsPage() {
     mutationFn: async (id: string) => {
       const response = await fetch(`/api/products/${id}`, {
         method: "DELETE",
-        headers: { "Authorization": `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!response.ok) throw new Error("Failed to delete product");
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/products'] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       toast({
         title: "Product Deleted",
         description: "Product has been removed.",
@@ -137,9 +215,10 @@ export default function AdminProductsPage() {
     },
   });
 
-  const filteredProducts = products?.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.category?.toLowerCase().includes(search.toLowerCase())
+  const filteredProducts = products?.filter(
+    (p) =>
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      p.category?.toLowerCase().includes(search.toLowerCase())
   );
 
   if (isLoading) {
@@ -158,7 +237,9 @@ export default function AdminProductsPage() {
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div>
                 <CardTitle>All Products</CardTitle>
-                <CardDescription>{products?.length || 0} products in catalog</CardDescription>
+                <CardDescription>
+                  {products?.length || 0} products in catalog
+                </CardDescription>
               </div>
               <div className="flex items-center gap-2 w-full md:w-auto">
                 <div className="relative flex-1 md:w-64">
@@ -180,7 +261,14 @@ export default function AdminProductsPage() {
                   </DialogTrigger>
                   <DialogContent>
                     <Form {...form}>
-                      <form onSubmit={form.handleSubmit((data) => createProductMutation.mutate(data))}>
+                      <form
+                        onSubmit={form.handleSubmit((data) =>
+                          createProductMutation.mutate({
+                            data,
+                            file: createImageFile,
+                          })
+                        )}
+                      >
                         <DialogHeader>
                           <DialogTitle>Add New Product</DialogTitle>
                           <DialogDescription>
@@ -195,7 +283,10 @@ export default function AdminProductsPage() {
                               <FormItem>
                                 <FormLabel>Name</FormLabel>
                                 <FormControl>
-                                  <Input {...field} data-testid="input-product-name" />
+                                  <Input
+                                    {...field}
+                                    data-testid="input-product-name"
+                                  />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
@@ -209,7 +300,11 @@ export default function AdminProductsPage() {
                                 <FormItem>
                                   <FormLabel>Price (Rp)</FormLabel>
                                   <FormControl>
-                                    <Input type="number" {...field} data-testid="input-product-price" />
+                                    <Input
+                                      type="number"
+                                      {...field}
+                                      data-testid="input-product-price"
+                                    />
                                   </FormControl>
                                   <FormMessage />
                                 </FormItem>
@@ -222,11 +317,15 @@ export default function AdminProductsPage() {
                                 <FormItem>
                                   <FormLabel>Stock</FormLabel>
                                   <FormControl>
-                                    <Input 
-                                      type="number" 
-                                      {...field} 
-                                      onChange={e => field.onChange(parseInt(e.target.value) || 0)}
-                                      data-testid="input-product-stock" 
+                                    <Input
+                                      type="number"
+                                      {...field}
+                                      onChange={(e) =>
+                                        field.onChange(
+                                          parseInt(e.target.value) || 0
+                                        )
+                                      }
+                                      data-testid="input-product-stock"
                                     />
                                   </FormControl>
                                   <FormMessage />
@@ -242,7 +341,10 @@ export default function AdminProductsPage() {
                                 <FormItem>
                                   <FormLabel>Category</FormLabel>
                                   <FormControl>
-                                    <Input {...field} data-testid="input-product-category" />
+                                    <Input
+                                      {...field}
+                                      data-testid="input-product-category"
+                                    />
                                   </FormControl>
                                   <FormMessage />
                                 </FormItem>
@@ -255,7 +357,10 @@ export default function AdminProductsPage() {
                                 <FormItem>
                                   <FormLabel>Unit</FormLabel>
                                   <FormControl>
-                                    <Input {...field} data-testid="input-product-unit" />
+                                    <Input
+                                      {...field}
+                                      data-testid="input-product-unit"
+                                    />
                                   </FormControl>
                                   <FormMessage />
                                 </FormItem>
@@ -269,12 +374,26 @@ export default function AdminProductsPage() {
                               <FormItem>
                                 <FormLabel>Description</FormLabel>
                                 <FormControl>
-                                  <Textarea {...field} data-testid="input-product-description" />
+                                  <Textarea
+                                    {...field}
+                                    data-testid="input-product-description"
+                                  />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
                             )}
                           />
+                          <div>
+                            <FormLabel>Product Image (optional)</FormLabel>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) =>
+                                setCreateImageFile(e.target.files?.[0] ?? null)
+                              }
+                              data-testid="input-product-image"
+                            />
+                          </div>
                           <div className="flex items-center gap-6">
                             <FormField
                               control={form.control}
@@ -282,9 +401,14 @@ export default function AdminProductsPage() {
                               render={({ field }) => (
                                 <FormItem className="flex items-center gap-2">
                                   <FormControl>
-                                    <Switch checked={field.value} onCheckedChange={field.onChange} />
+                                    <Switch
+                                      checked={field.value}
+                                      onCheckedChange={field.onChange}
+                                    />
                                   </FormControl>
-                                  <FormLabel className="!mt-0">Organic</FormLabel>
+                                  <FormLabel className="!mt-0">
+                                    Organic
+                                  </FormLabel>
                                 </FormItem>
                               )}
                             />
@@ -294,16 +418,25 @@ export default function AdminProductsPage() {
                               render={({ field }) => (
                                 <FormItem className="flex items-center gap-2">
                                   <FormControl>
-                                    <Switch checked={field.value} onCheckedChange={field.onChange} />
+                                    <Switch
+                                      checked={field.value}
+                                      onCheckedChange={field.onChange}
+                                    />
                                   </FormControl>
-                                  <FormLabel className="!mt-0">Active</FormLabel>
+                                  <FormLabel className="!mt-0">
+                                    Active
+                                  </FormLabel>
                                 </FormItem>
                               )}
                             />
                           </div>
                         </div>
                         <DialogFooter>
-                          <Button type="submit" disabled={createProductMutation.isPending} data-testid="button-save-product">
+                          <Button
+                            type="submit"
+                            disabled={createProductMutation.isPending}
+                            data-testid="button-save-product"
+                          >
                             Create Product
                           </Button>
                         </DialogFooter>
@@ -327,7 +460,7 @@ export default function AdminProductsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredProducts?.map(product => (
+                {filteredProducts?.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
@@ -337,31 +470,44 @@ export default function AdminProductsPage() {
                         <div>
                           <p className="font-medium">{product.name}</p>
                           {product.isOrganic && (
-                            <Badge variant="secondary" className="text-xs bg-primary/10 text-primary">
+                            <Badge
+                              variant="secondary"
+                              className="text-xs bg-primary/10 text-primary"
+                            >
                               Organic
                             </Badge>
                           )}
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>{product.category || '-'}</TableCell>
+                    <TableCell>{product.category || "-"}</TableCell>
                     <TableCell className="font-medium">
                       Rp {parseFloat(product.price).toLocaleString()}
                     </TableCell>
                     <TableCell>
-                      <Badge variant={product.stock > 10 ? "default" : product.stock > 0 ? "secondary" : "destructive"}>
+                      <Badge
+                        variant={
+                          product.stock > 10
+                            ? "default"
+                            : product.stock > 0
+                            ? "secondary"
+                            : "destructive"
+                        }
+                      >
                         {product.stock} {product.unit}
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={product.isActive ? "default" : "secondary"}>
-                        {product.isActive ? 'Active' : 'Inactive'}
+                      <Badge
+                        variant={product.isActive ? "default" : "secondary"}
+                      >
+                        {product.isActive ? "Active" : "Inactive"}
                       </Badge>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <Button 
-                          size="icon" 
+                        <Button
+                          size="icon"
                           variant="ghost"
                           onClick={() => {
                             setEditingProduct(product);
@@ -370,11 +516,13 @@ export default function AdminProductsPage() {
                         >
                           <Edit2 className="w-4 h-4" />
                         </Button>
-                        <Button 
-                          size="icon" 
+                        <Button
+                          size="icon"
                           variant="ghost"
                           className="text-destructive"
-                          onClick={() => deleteProductMutation.mutate(product.id)}
+                          onClick={() =>
+                            deleteProductMutation.mutate(product.id)
+                          }
                           data-testid={`button-delete-${product.id}`}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -385,6 +533,197 @@ export default function AdminProductsPage() {
                 ))}
               </TableBody>
             </Table>
+            {/* Edit dialog */}
+            <Dialog
+              open={!!editingProduct}
+              onOpenChange={(v) => {
+                if (!v) setEditingProduct(null);
+              }}
+            >
+              <DialogContent>
+                <Form {...form}>
+                  <form
+                    onSubmit={form.handleSubmit((data) => {
+                      if (!editingProduct) return;
+                      updateProductMutation.mutate({
+                        id: editingProduct.id,
+                        data,
+                        file: editImageFile,
+                      });
+                    })}
+                  >
+                    <DialogHeader>
+                      <DialogTitle>Edit Product</DialogTitle>
+                      <DialogDescription>
+                        Update product details
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                      <FormField
+                        control={form.control}
+                        name="name"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Name</FormLabel>
+                            <FormControl>
+                              <Input {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <FormField
+                          control={form.control}
+                          name="price"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Price (Rp)</FormLabel>
+                              <FormControl>
+                                <Input type="number" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="stock"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Stock</FormLabel>
+                              <FormControl>
+                                <Input
+                                  type="number"
+                                  {...field}
+                                  onChange={(e) =>
+                                    field.onChange(
+                                      parseInt(e.target.value) || 0
+                                    )
+                                  }
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <FormField
+                          control={form.control}
+                          name="category"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Category</FormLabel>
+                              <FormControl>
+                                <Input {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="unit"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Unit</FormLabel>
+                              <FormControl>
+                                <Input {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+
+                      <FormField
+                        control={form.control}
+                        name="description"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Description</FormLabel>
+                            <FormControl>
+                              <Textarea {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <div className="flex items-center gap-6">
+                        <FormField
+                          control={form.control}
+                          name="isOrganic"
+                          render={({ field }) => (
+                            <FormItem className="flex items-center gap-2">
+                              <FormControl>
+                                <Switch
+                                  checked={field.value}
+                                  onCheckedChange={field.onChange}
+                                />
+                              </FormControl>
+                              <FormLabel className="!mt-0">Organic</FormLabel>
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="isActive"
+                          render={({ field }) => (
+                            <FormItem className="flex items-center gap-2">
+                              <FormControl>
+                                <Switch
+                                  checked={field.value}
+                                  onCheckedChange={field.onChange}
+                                />
+                              </FormControl>
+                              <FormLabel className="!mt-0">Active</FormLabel>
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                      <div>
+                        <FormLabel>Product Image (optional)</FormLabel>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) =>
+                            setEditImageFile(e.target.files?.[0] ?? null)
+                          }
+                          data-testid="input-edit-product-image"
+                        />
+                        {editingProduct?.image && !editImageFile && (
+                          <div className="mt-2">
+                            <img
+                              src={editingProduct.image}
+                              alt="current"
+                              className="w-32 h-20 object-cover rounded"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <DialogFooter>
+                      <Button
+                        type="submit"
+                        disabled={updateProductMutation.isPending}
+                      >
+                        Save changes
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setEditingProduct(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </Form>
+              </DialogContent>
+            </Dialog>
             {filteredProducts?.length === 0 && (
               <div className="text-center py-8">
                 <Package className="w-10 h-10 mx-auto text-muted-foreground mb-2" />

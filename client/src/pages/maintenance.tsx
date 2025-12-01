@@ -188,7 +188,11 @@ export default function MaintenancePage() {
   });
 
   const { data: robots } = useQuery<Robot[]>({
-    queryKey: ["/api/robots"],
+    queryKey: [
+      useAuthStore.getState().user?.role === "teknisi"
+        ? "/api/robots/all"
+        : "/api/robots",
+    ],
   });
 
   const form = useForm<TaskForm>({

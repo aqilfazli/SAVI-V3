@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/auth-store";
 import { queryClient } from "@/lib/queryClient";
+import { useAuthStore } from "@/lib/auth-store";
 
 type Robot = {
   id: number;
@@ -193,13 +194,23 @@ export default function AdminRobotsPage() {
                         <Button size="sm" onClick={() => startEdit(r)}>
                           Edit
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => deleteMutation.mutate(r.id)}
-                        >
-                          Delete
-                        </Button>
+                        {useAuthStore.getState().hasRole("superadmin") ? (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Are you sure you want to delete robot '${r.name}'? This action cannot be undone.`
+                                )
+                              ) {
+                                deleteMutation.mutate(r.id);
+                              }
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>

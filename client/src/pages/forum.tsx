@@ -350,11 +350,9 @@ export default function ForumPage() {
   const { data: threads, isLoading } = useQuery<ForumThread[]>({
     queryKey: ["/api/forum/threads"],
     queryFn: async () => {
-      console.log("[forum] fetching /api/forum/threads");
       const res = await fetch("/api/forum/threads");
       if (!res.ok) throw new Error("Failed to fetch threads");
       const data = await res.json();
-      console.log("[forum] fetched threads", data?.length ?? 0);
       return data as ForumThread[];
     },
   });
@@ -366,11 +364,9 @@ export default function ForumPage() {
     enabled: !!selectedThread,
     queryFn: async ({ queryKey }) => {
       const id = String(queryKey[1]);
-      console.log(`[forum] fetching thread ${id}`);
       const res = await fetch(`/api/forum/threads/${id}`);
       if (!res.ok) throw new Error("Failed to fetch thread");
       const data = await res.json();
-      console.log("[forum] fetched thread detail", data);
       return data as ForumThread & { comments: ForumComment[] };
     },
   });

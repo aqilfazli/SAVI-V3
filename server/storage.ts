@@ -65,6 +65,8 @@ export interface IStorage {
   createRobotOwner(userId: string, robotId: string): Promise<{ id: string; userId: string; robotId: string; createdAt: Date }>;
   getRobotsByUser(userId: string): Promise<Robot[]>;
   getOwnersByRobot(robotId: string): Promise<Array<{ id: string; userId: string; robotId: string; createdAt: Date }>>;
+  // remove ownership link for a given user and robot
+  deleteRobotOwner(userId: string, robotId: string): Promise<boolean>;
 
   getSensorData(robotId: string, limit?: number): Promise<SensorData[]>;
   getLatestSensorData(): Promise<SensorData[]>;
@@ -204,28 +206,23 @@ export class MemStorage implements IStorage {
     // no robotOwner seeded by default
 
     // Seed sensor data
-    const sensorTypes = [
-      { type: "temperature", unit: "°C", min: 20, max: 35 },
-      { type: "humidity", unit: "%", min: 40, max: 80 },
-      { type: "soil_moisture", unit: "%", min: 30, max: 70 },
-      { type: "light", unit: "lux", min: 5000, max: 15000 },
-    ];
-
+    // Seed flattened sensor rows: one row per timestamp containing all sensor readings
     for (let i = 0; i < 24; i++) {
-      sensorTypes.forEach(sensor => {
-        const value = (sensor.min + Math.random() * (sensor.max - sensor.min)).toFixed(2);
-        const sensorEntry: SensorData = {
-          id: randomUUID(),
-          robotId: robot1.id,
-          sensorType: sensor.type,
-          value: value,
-          unit: sensor.unit,
-          location: "Greenhouse Zone A",
-          isNormal: true,
-          createdAt: new Date(Date.now() - i * 60 * 60 * 1000),
-        };
-        this.sensorData.set(sensorEntry.id, sensorEntry);
-      });
+      const t = (20 + Math.random() * 15).toFixed(2);
+      const h = (40 + Math.random() * 40).toFixed(2);
+      const s = (30 + Math.random() * 40).toFixed(2);
+      const l = (5000 + Math.random() * 10000).toFixed(2);
+      const sensorEntry: SensorData = {
+        id: randomUUID(),
+        robotId: robot1.id,
+        temperature: t as any,
+        humidity: h as any,
+        soilMoisture: s as any,
+        light: l as any,
+        location: "Greenhouse Zone A",
+        createdAt: new Date(Date.now() - i * 60 * 60 * 1000),
+      } as any;
+      this.sensorData.set(sensorEntry.id, sensorEntry as any);
     }
   }
 
@@ -486,6 +483,16 @@ export class MemStorage implements IStorage {
     return entry;
   }
 
+  async deleteRobotOwner(userId: string, robotId: string): Promise<boolean> {
+    for (const [k, v] of this.robotOwners.entries()) {
+      if (v.userId === userId && v.robotId === robotId) {
+        this.robotOwners.delete(k);
+        return true;
+      }
+    }
+    return false;
+  }
+
   async getRobotsByUser(userId: string): Promise<Robot[]> {
     const ids = Array.from(this.robotOwners.values()).filter(r => r.userId === userId).map(r => r.robotId);
     return Array.from(this.robots.values()).filter(robot => ids.includes(robot.id));
@@ -503,9 +510,10 @@ export class MemStorage implements IStorage {
   }
 
   async getLatestSensorData(): Promise<SensorData[]> {
+    // Return the latest row per robot
     const latest = new Map<string, SensorData>();
-    Array.from(this.sensorData.values()).forEach(sensor => {
-      const key = sensor.sensorType;
+    Array.from(this.sensorData.values()).forEach((sensor) => {
+      const key = sensor.robotId || "unknown";
       const current = latest.get(key);
       if (!current || (sensor.createdAt && current.createdAt && sensor.createdAt > current.createdAt)) {
         latest.set(key, sensor);
@@ -517,11 +525,16 @@ export class MemStorage implements IStorage {
   async createSensorData(data: InsertSensorData): Promise<SensorData> {
     const sensor: SensorData = {
       id: randomUUID(),
-      ...data,
+      robotId: data.robotId,
+      temperature: data.temperature ?? null,
+      humidity: data.humidity ?? null,
+      soilMoisture: data.soilMoisture ?? null,
+      light: data.light ?? null,
+      location: data.location || null,
       createdAt: new Date(),
-    };
-    this.sensorData.set(sensor.id, sensor);
-    return sensor;
+    } as any;
+    this.sensorData.set(sensor.id, sensor as any);
+    return sensor as any;
   }
 
   async getMaintenanceTask(id: string): Promise<MaintenanceTask | undefined> {
@@ -584,6 +597,15 @@ export class MemStorage implements IStorage {
   }
 
   async addToCart(data: InsertCartItem): Promise<CartItem> {
+    // If a cart item for the same user/product exists, increment its quantity
+    for (const [id, existing] of this.cartItems) {
+      if (existing.userId === data.userId && existing.productId === data.productId) {
+        existing.quantity = (existing.quantity || 0) + (data.quantity || 0);
+        this.cartItems.set(id, existing);
+        return existing;
+      }
+    }
+
     const item: CartItem = {
       id: randomUUID(),
       ...data,

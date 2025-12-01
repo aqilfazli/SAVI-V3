@@ -99,7 +99,6 @@ export function AppSidebar() {
 
   const superadminMenuItems = [
     { title: "System Logs", url: "/admin/logs", icon: Shield },
-    { title: "Settings", url: "/admin/settings", icon: Settings },
   ];
 
   return (
@@ -142,7 +141,7 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {hasRole("teknisi", "admin", "superadmin") && (
+        {hasRole("teknisi", "superadmin") && (
           <SidebarGroup>
             <SidebarGroupLabel>Technician</SidebarGroupLabel>
             <SidebarGroupContent>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useAuthStore } from "@/lib/auth-store";
@@ -20,6 +20,13 @@ import {
   Sprout,
   AlertTriangle,
 } from "lucide-react";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { Line } from "react-chartjs-2";
 import {
   Chart as ChartJS,
@@ -99,20 +106,36 @@ function SensorChart({
   data,
   sensorType,
   timeRange,
+  tick,
 }: {
   data: SensorData[];
   sensorType: string;
   timeRange: string;
+  tick?: number;
 }) {
   const config = sensorConfig[sensorType];
 
-  const filteredData = data
-    .filter((d) => d.sensorType === sensorType)
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime()
-    )
-    .slice(-24);
+  // data is an array of rows where each row contains multiple sensor columns
+  const sorted = [...data].sort(
+    (a, b) =>
+      new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime()
+  );
+  const filteredData = sorted.slice(-24);
+
+  const getValue = (d: any) => {
+    switch (sensorType) {
+      case "temperature":
+        return Number(d.temperature || 0);
+      case "humidity":
+        return Number(d.humidity || 0);
+      case "soil_moisture":
+        return Number(d.soilMoisture || d.soil_moisture || 0);
+      case "light":
+        return Number(d.light || 0);
+      default:
+        return 0;
+    }
+  };
 
   const chartData = {
     labels: filteredData.map((d) => {
@@ -125,7 +148,7 @@ function SensorChart({
     datasets: [
       {
         label: config.label,
-        data: filteredData.map((d) => parseFloat(d.value)),
+        data: filteredData.map((d) => getValue(d)),
         borderColor: config.color,
         backgroundColor: config.bgColor,
         fill: true,
@@ -168,7 +191,14 @@ function SensorChart({
 
   return (
     <div className="h-64">
-      <Line data={chartData} options={options} />
+      <Line
+        data={chartData}
+        options={options}
+        redraw={true}
+        key={`${filteredData.length}-${
+          filteredData[filteredData.length - 1]?.createdAt || ""
+        }`}
+      />
     </div>
   );
 }
@@ -178,11 +208,13 @@ function SensorCard({
   latestValue,
   isNormal,
   data,
+  tick,
 }: {
   sensorType: string;
-  latestValue: string;
+  latestValue: number;
   isNormal: boolean;
   data: SensorData[];
+  tick?: number;
 }) {
   const config = sensorConfig[sensorType];
   const Icon = config.icon;
@@ -205,7 +237,7 @@ function SensorCard({
           </div>
           <div className="text-right">
             <p className="text-2xl font-bold">
-              {parseFloat(latestValue).toFixed(1)}
+              {Number(latestValue).toFixed(1)}
               {config.unit}
             </p>
             <Badge
@@ -218,7 +250,12 @@ function SensorCard({
         </div>
       </CardHeader>
       <CardContent>
-        <SensorChart data={data} sensorType={sensorType} timeRange="day" />
+        <SensorChart
+          data={data}
+          sensorType={sensorType}
+          timeRange="day"
+          tick={tick}
+        />
       </CardContent>
     </Card>
   );
@@ -226,10 +263,17 @@ function SensorCard({
 
 export default function MonitoringPage() {
   const [wsData, setWsData] = useState<SensorData[]>([]);
+  const [wsTick, setWsTick] = useState(0);
+  const [selectedRobotId, setSelectedRobotId] = useState<string>("all");
+  const wsRef = useRef<WebSocket | null>(null);
   const { user } = useAuthStore();
 
-  const { data: initialSensors, isLoading } = useQuery<SensorData[]>({
-    queryKey: ["/api/sensors"],
+  const sensorQueryKey =
+    selectedRobotId === "all"
+      ? ["/api/sensors"]
+      : ["/api/sensors", selectedRobotId];
+  const { data: sensorsForSelection, isLoading } = useQuery<SensorData[]>({
+    queryKey: sensorQueryKey,
   });
 
   const { data: robots } = useQuery<Robot[]>({
@@ -239,6 +283,7 @@ export default function MonitoringPage() {
   useEffect(() => {
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
+    wsRef.current = ws;
 
     ws.onopen = () => {
       console.log("WebSocket connected");
@@ -248,8 +293,11 @@ export default function MonitoringPage() {
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
+        console.log("[ws] message received:", message.type);
         if (message.type === "sensor_update") {
           setWsData(message.data);
+          // bump tick so charts/components depending on ws data will re-render
+          setWsTick((t) => t + 1);
         }
       } catch (e) {
         console.error("WebSocket message error:", e);
@@ -265,19 +313,79 @@ export default function MonitoringPage() {
     };
   }, []);
 
-  const sensorData = wsData.length > 0 ? wsData : initialSensors || [];
+  // subscribe/unsubscribe over websocket when the selected robot changes
+  useEffect(() => {
+    const ws = wsRef.current;
+    if (!ws) return;
+    const send = (obj: any) => {
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+      } catch (e) {
+        /* ignore */
+      }
+    };
 
-  const latestByType = sensorData.reduce((acc, sensor) => {
-    if (
-      !acc[sensor.sensorType] ||
-      new Date(sensor.createdAt!) > new Date(acc[sensor.sensorType].createdAt!)
-    ) {
-      acc[sensor.sensorType] = sensor;
+    // clear existing wsData to avoid showing stale data from previous subscription
+    setWsData([]);
+
+    if (selectedRobotId === "all") {
+      send({ type: "unsubscribe_robot" });
+    } else {
+      send({ type: "subscribe_robot", robotId: selectedRobotId });
     }
-    return acc;
-  }, {} as Record<string, SensorData>);
 
-  const hasWarning = Object.values(latestByType).some((s) => !s.isNormal);
+    return () => {
+      // optionally unsubscribe on cleanup
+      try {
+        if (ws.readyState === WebSocket.OPEN)
+          ws.send(JSON.stringify({ type: "unsubscribe_robot" }));
+      } catch (e) {}
+    };
+  }, [selectedRobotId]);
+
+  // prefer robot-specific HTTP data when a robot is selected; for 'all' prefer websocket live data
+  const selectedSensorData =
+    // When 'all' is selected we prefer websocket aggregated latest rows (wsData).
+    // When a specific robot is selected we prefer websocket data (the server
+    // sends the full history on subscribe) and fall back to the HTTP result.
+    selectedRobotId === "all"
+      ? wsData.length > 0
+        ? wsData
+        : sensorsForSelection || []
+      : wsData.length > 0
+      ? wsData
+      : sensorsForSelection || [];
+
+  // Determine latest values per sensor type from the most recent row
+  const latestRow = selectedSensorData.reduce((best, cur) => {
+    if (!best) return cur;
+    return new Date(cur.createdAt!).getTime() >
+      new Date(best.createdAt!).getTime()
+      ? cur
+      : best;
+  }, undefined as SensorData | undefined);
+
+  const latestByType: Record<string, any> = {};
+  Object.keys(sensorConfig).forEach((type) => {
+    const cfg = sensorConfig[type];
+    let value = 0;
+    if (latestRow) {
+      if (type === "temperature")
+        value = Number((latestRow as any).temperature || 0);
+      if (type === "humidity") value = Number((latestRow as any).humidity || 0);
+      if (type === "soil_moisture")
+        value = Number(
+          (latestRow as any).soilMoisture ||
+            (latestRow as any).soil_moisture ||
+            0
+        );
+      if (type === "light") value = Number((latestRow as any).light || 0);
+    }
+    const isNormal = value >= cfg.min && value <= cfg.max;
+    latestByType[type] = { value: String(value), isNormal };
+  });
+
+  const hasWarning = Object.values(latestByType).some((s: any) => !s.isNormal);
 
   if (isLoading) {
     return (
@@ -347,9 +455,29 @@ export default function MonitoringPage() {
               Live monitoring from {robots?.length || 0} active sensors
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-primary sensor-pulse" />
-            <span className="text-sm text-muted-foreground">Live</span>
+          <div className="flex items-center gap-4">
+            <div className="w-56">
+              <Select
+                value={selectedRobotId}
+                onValueChange={(v) => setSelectedRobotId(v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Pilih alat (All)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua Alat</SelectItem>
+                  {robots?.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.name || r.serialNumber || r.id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-primary sensor-pulse" />
+              <span className="text-sm text-muted-foreground">Live</span>
+            </div>
           </div>
         </div>
 
@@ -368,9 +496,10 @@ export default function MonitoringPage() {
                 <SensorCard
                   key={type}
                   sensorType={type}
-                  latestValue={sensor.value}
+                  latestValue={Number(sensor.value)}
                   isNormal={sensor.isNormal ?? true}
-                  data={sensorData}
+                  data={selectedSensorData}
+                  tick={wsTick}
                 />
               ))}
             </div>
@@ -381,9 +510,10 @@ export default function MonitoringPage() {
               <div className="max-w-3xl">
                 <SensorCard
                   sensorType={type}
-                  latestValue={latestByType[type]?.value || "0"}
+                  latestValue={Number(latestByType[type]?.value || 0)}
                   isNormal={latestByType[type]?.isNormal ?? true}
-                  data={sensorData}
+                  data={selectedSensorData}
+                  tick={wsTick}
                 />
               </div>
             </TabsContent>

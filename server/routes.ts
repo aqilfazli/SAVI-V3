@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { storage } from "./storage";
-import { verifyIdToken } from "./firebase";
+import { verifyIdToken, createUserInFirebase, setUserCustomClaims } from "./firebase";
 import { 
   loginSchema, 
   registerSchema, 
@@ -18,6 +18,7 @@ import {
   type UserRole 
 } from "@shared/schema";
 import { z } from "zod";
+import crypto from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs/promises";
@@ -105,6 +106,8 @@ function authorizeRoles(...roles: UserRole[]) {
 
 let wss: WebSocketServer;
 const clients = new Set<WebSocket>();
+// per-connection robot subscription (robotId or 'all' / null)
+const subscriptions = new Map<WebSocket, string | null>();
 
 function broadcastSensorData(data: any) {
   const message = JSON.stringify({ type: "sensor_update", data });
@@ -124,6 +127,17 @@ function broadcastRobotStatus(data: any) {
   });
 }
 
+function broadcastNotification(data: any) {
+  const message = JSON.stringify({ type: "notification", data });
+  clients.forEach(client => {
+    try {
+      if (client.readyState === WebSocket.OPEN) client.send(message);
+    } catch (e) {
+      // ignore
+    }
+  });
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -132,10 +146,12 @@ export async function registerRoutes(
 
   wss.on("connection", (ws: WebSocket) => {
     clients.add(ws);
+    subscriptions.set(ws, null);
     console.log("WebSocket client connected");
 
     ws.on("close", () => {
       clients.delete(ws);
+      subscriptions.delete(ws);
       console.log("WebSocket client disconnected");
     });
 
@@ -143,6 +159,31 @@ export async function registerRoutes(
       try {
         const data = JSON.parse(message.toString());
         if (data.type === "get_latest_sensors") {
+          console.log("[ws] client requested latest sensors");
+          const sensorData = await storage.getLatestSensorData();
+          ws.send(JSON.stringify({ type: "sensor_update", data: sensorData }));
+        }
+        
+        // subscribe to robot-specific updates
+        if (data.type === "subscribe_robot") {
+          const robotId = data.robotId as string | undefined;
+          console.log(`[ws] subscribe_robot received for robotId=${robotId}`);
+          if (robotId) {
+            subscriptions.set(ws, robotId);
+            // send initial dataset for this robot
+            try {
+              const robotData = await storage.getSensorData(robotId, 100);
+              ws.send(JSON.stringify({ type: "sensor_update", data: robotData }));
+            } catch (e) {
+              ws.send(JSON.stringify({ type: "error", message: "Failed to load robot sensor data" }));
+            }
+          }
+        }
+
+        if (data.type === "unsubscribe_robot") {
+          console.log("[ws] unsubscribe_robot received");
+          subscriptions.set(ws, null);
+          // send latest global sensors as fallback
           const sensorData = await storage.getLatestSensorData();
           ws.send(JSON.stringify({ type: "sensor_update", data: sensorData }));
         }
@@ -172,31 +213,77 @@ export async function registerRoutes(
     });
   });
 
-  setInterval(async () => {
-    const sensorTypes = [
-      { type: "temperature", unit: "°C", min: 20, max: 35 },
-      { type: "humidity", unit: "%", min: 40, max: 80 },
-      { type: "soil_moisture", unit: "%", min: 30, max: 70 },
-      { type: "light", unit: "lux", min: 5000, max: 15000 },
-    ];
+  // Sensor ingestion endpoint: devices/clients should POST sensor readings here.
+  // The previous automatic generator (setInterval) was removed so sensor data
+  // only arrives via this endpoint (or other explicit inserts).
+  app.post("/api/sensors", async (req, res) => {
+    try {
+      const sensorSchema = z.object({
+        robotId: z.string(),
+        temperature: z.union([z.string(), z.number()]).optional(),
+        humidity: z.union([z.string(), z.number()]).optional(),
+        soilMoisture: z.union([z.string(), z.number()]).optional(),
+        light: z.union([z.string(), z.number()]).optional(),
+        location: z.string().optional(),
+      });
 
-    const robots = await storage.getAllRobots();
-    if (robots.length > 0) {
-      for (const sensor of sensorTypes) {
-        const value = (sensor.min + Math.random() * (sensor.max - sensor.min)).toFixed(2);
-        await storage.createSensorData({
-          robotId: robots[0].id,
-          sensorType: sensor.type,
-          value: value,
-          unit: sensor.unit,
-          location: "Greenhouse Zone A",
-          isNormal: true,
-        });
+      const parsed = sensorSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0].message });
       }
+
+      const payload = parsed.data;
+
+      const toNum = (v: any) => {
+        if (v === undefined || v === null) return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+
+      const created = await storage.createSensorData({
+        robotId: payload.robotId,
+        temperature: toNum(payload.temperature) as any,
+        humidity: toNum(payload.humidity) as any,
+        soilMoisture: toNum(payload.soilMoisture) as any,
+        light: toNum(payload.light) as any,
+        location: payload.location || null,
+      } as any);
+
+      console.log(`[sensors] new sensor row created for robot=${payload.robotId} id=${(created as any)?.id}`);
+
+      // Broadcast update to connected WS clients. Send robot-specific data to
+      // clients subscribed to a robot, otherwise send global latest dataset.
       const latestData = await storage.getLatestSensorData();
-      broadcastSensorData(latestData);
+
+      let sentCount = 0;
+      for (const client of clients) {
+        try {
+          if (client.readyState !== WebSocket.OPEN) continue;
+          const subscribed = subscriptions.get(client) || null;
+          console.log(`[sensors] client subscribed=${subscribed}`);
+          if (subscribed && subscribed !== "all") {
+            // Only send robot data if the created row matches the subscription
+            if (subscribed === payload.robotId) {
+              const robotData = await storage.getSensorData(subscribed, 100);
+              client.send(JSON.stringify({ type: "sensor_update", data: robotData }));
+              sentCount++;
+            }
+          } else {
+            client.send(JSON.stringify({ type: "sensor_update", data: latestData }));
+            sentCount++;
+          }
+        } catch (e) {
+          console.error("Failed to send ws sensor update", e);
+        }
+      }
+      console.log(`[sensors] broadcast complete, messages sent=${sentCount}`);
+
+      res.status(201).json(created);
+    } catch (error) {
+      console.error("Failed to post sensor data:", error);
+      res.status(500).json({ message: "Failed to post sensor data" });
     }
-  }, 30000);
+  });
 
   app.post("/api/auth/register", async (req, res) => {
     try {
@@ -220,12 +307,13 @@ export async function registerRoutes(
         email,
         password: hashedPassword,
         fullName,
+        status: role === "teknisi" ? "pending" : "active",
         role: role || "customer",
       });
 
-      const tokens = generateTokens({ id: user.id, username: user.username, role: user.role });
-      await storage.updateUserRefreshToken(user.id, tokens.refreshToken);
-
+      console.log(user);
+      
+      // create activity log
       await storage.createActivityLog({
         userId: user.id,
         action: "register",
@@ -236,6 +324,16 @@ export async function registerRoutes(
       });
 
       const { password: _, refreshToken: __, ...userData } = user;
+
+      // If teknisi, registration must be approved by admin. Don't issue tokens yet.
+      if (user.status === "pending") {
+        return res.status(201).json({ user: userData, message: "Akun Anda sedang menunggu verifikasi admin.", pending: true });
+      }
+
+      // For non-pending accounts, issue tokens as usual
+      const tokens = generateTokens({ id: user.id, username: user.username, role: user.role });
+      await storage.updateUserRefreshToken(user.id, tokens.refreshToken);
+
       res.status(201).json({ user: userData, ...tokens });
     } catch (error) {
       console.error("Register error:", error);
@@ -341,6 +439,7 @@ export async function registerRoutes(
           uid: uid as any,
           username,
           email,
+          status: role === "teknisi" ? "pending" : "active",
           role: role || "customer",
           fullName,
         });
@@ -356,6 +455,11 @@ export async function registerRoutes(
           // simple sanity check: ensure the token UID/email matches
           if (decoded.uid !== uid && decoded.email !== email) {
             return res.status(403).json({ message: "Invalid Firebase token" });
+          }
+
+          // If teknisi is pending, do not issue server JWTs yet
+          if (user.status === "pending") {
+            return res.status(200).json({ success: true, pending: true, message: "Akun Anda sedang menunggu verifikasi admin.", user: userData });
           }
 
           // generate server JWTs and persist refresh token
@@ -451,11 +555,30 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Email already registered" });
       }
 
-      const autoPassword = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
-      const hashedPassword = await bcrypt.hash(autoPassword, 10);
+      // allow optional password from request (client can supply), otherwise auto-generate
+      const rawPassword = result.data.password || (Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10));
+      const hashedPassword = await bcrypt.hash(rawPassword, 10);
       const username = result.data.email.split("@")[0] + Math.random().toString(36).substring(7);
 
+      // Try to create the Firebase user first so we have a uid to store
+      let firebaseUid: string | undefined = undefined;
+      try {
+        const userRecord = await createUserInFirebase(result.data.email, rawPassword);
+        firebaseUid = userRecord.uid;
+        // set role claim
+        try {
+          await setUserCustomClaims(firebaseUid, { role: "admin" });
+        } catch (e) {
+          console.warn("Failed to set custom claims for firebase user", e);
+        }
+      } catch (err: any) {
+        console.error("Failed to create firebase user:", err);
+        const msg = err?.message || String(err) || "Unknown firebase error";
+        return res.status(500).json({ message: "Failed to create firebase user", error: msg });
+      }
+
       const newAdmin = await storage.createUser({
+        uid: firebaseUid as any,
         username,
         email: result.data.email,
         password: hashedPassword,
@@ -477,12 +600,13 @@ export async function registerRoutes(
       res.status(201).json({
         message: "Admin created successfully",
         admin: adminData,
-        temporaryPassword: autoPassword,
+        temporaryPassword: rawPassword,
         note: "Please share this password with the admin. They should change it after first login.",
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error("Create admin error:", error);
-      res.status(500).json({ message: "Failed to create admin" });
+      const msg = error?.message || String(error) || "Unknown error";
+      res.status(500).json({ message: "Failed to create admin", error: msg });
     }
   });
 
@@ -696,6 +820,25 @@ export async function registerRoutes(
 
   const upload = multer({ storage: diskStorage });
 
+  // Product image storage
+  const productStorageDir = path.resolve(process.cwd(), "server", "public", "image", "products");
+  const productDiskStorage = multer.diskStorage({
+    destination: async (_req, _file, cb) => {
+      try {
+        await fs.mkdir(productStorageDir, { recursive: true });
+        cb(null as any, productStorageDir);
+      } catch (err) {
+        cb(err as any, productStorageDir);
+      }
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname) || ".jpg";
+      cb(null as any, `${Date.now()}-${Math.random().toString(36).slice(2,8)}${ext}`);
+    },
+  });
+
+  const uploadProduct = multer({ storage: productDiskStorage });
+
   app.post("/api/users/me/avatar", authenticateToken, upload.single("avatar"), async (req: AuthRequest, res) => {
     try {
       if (!req.user) return res.status(401).json({ message: "Not authenticated" });
@@ -845,12 +988,31 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/products", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+  app.post("/api/products", authenticateToken, authorizeRoles("superadmin", "admin"), uploadProduct.single("image"), async (req: AuthRequest, res) => {
     try {
-      const result = insertProductSchema.safeParse(req.body);
+      // build product input from form fields (multer has populated req.body and req.file)
+      const body = req.body || {};
+      const input: any = {
+        name: body.name,
+        description: body.description || null,
+        price: body.price,
+        stock: body.stock ? parseInt(body.stock) : 0,
+        category: body.category || null,
+        unit: body.unit || "kg",
+        isOrganic: body.isOrganic === "true" || body.isOrganic === true || false,
+        isActive: body.isActive === "true" || body.isActive === true || true,
+      };
+
+      if ((req as any).file) {
+        const publicPath = `/image/products/${path.basename((req as any).file.path)}`;
+        input.image = publicPath;
+      }
+
+      const result = insertProductSchema.safeParse(input);
       if (!result.success) {
         return res.status(400).json({ message: result.error.errors[0].message });
       }
+
       const product = await storage.createProduct(result.data);
       await storage.createActivityLog({
         userId: req.user?.id,
@@ -860,18 +1022,32 @@ export async function registerRoutes(
       });
       res.status(201).json(product);
     } catch (error) {
+      console.error("Create product error:", error);
       res.status(500).json({ message: "Failed to create product" });
     }
   });
 
-  app.patch("/api/products/:id", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+  app.patch("/api/products/:id", authenticateToken, authorizeRoles("superadmin", "admin"), uploadProduct.single("image"), async (req: AuthRequest, res) => {
     try {
-      const product = await storage.updateProduct(req.params.id, req.body);
+      const body = req.body || {};
+      const update: any = { ...body };
+      // normalize types
+      if (typeof update.stock === "string") update.stock = parseInt(update.stock || "0");
+      if (typeof update.isOrganic === "string") update.isOrganic = update.isOrganic === "true";
+      if (typeof update.isActive === "string") update.isActive = update.isActive === "true";
+
+      if ((req as any).file) {
+        const publicPath = `/image/products/${path.basename((req as any).file.path)}`;
+        update.image = publicPath;
+      }
+
+      const product = await storage.updateProduct(req.params.id, update);
       if (!product) {
         return res.status(404).json({ message: "Product not found" });
       }
       res.json(product);
     } catch (error) {
+      console.error("Update product error:", error);
       res.status(500).json({ message: "Failed to update product" });
     }
   });
@@ -977,6 +1153,89 @@ export async function registerRoutes(
 
       await storage.clearCart(req.user!.id);
 
+      // broadcast order created notification
+      try {
+        broadcastNotification({
+          event: "order_created",
+          order,
+          message: `New order ${order.id} created`,
+        });
+      } catch (e) {
+        console.log("[notifications] failed to broadcast order_created", e);
+      }
+
+      // Try to create a Midtrans Snap transaction if a server key is provided
+      try {
+        const serverKey = process.env.MIDTRANS_SERVER_KEY;
+        const isProd = process.env.MIDTRANS_PRODUCTION === "true";
+        if (serverKey) {
+          const midtransUrl = isProd
+            ? "https://app.midtrans.com/snap/v1/transactions"
+            : "https://app.sandbox.midtrans.com/snap/v1/transactions";
+
+          // build item_details by fetching product details synchronously
+          const itemDetails: Array<any> = [];
+          let computedGross = 0;
+          for (const it of cartItems) {
+            try {
+              const p = await storage.getProduct(it.productId);
+              const priceNum = p ? parseFloat(p.price) : 0;
+              const qty = Number(it.quantity) || 0;
+              itemDetails.push({
+                id: it.productId,
+                price: priceNum,
+                quantity: qty,
+                name: p?.name || it.productId,
+              });
+              computedGross += priceNum * qty;
+            } catch (e) {
+              // on error, still push a fallback item with zero price
+              itemDetails.push({ id: it.productId, price: 0, quantity: Number(it.quantity) || 0, name: it.productId });
+            }
+          }
+
+          const transactionPayload: any = {
+            transaction_details: {
+              order_id: `order-${order.id}`,
+              gross_amount: computedGross,
+            },
+            item_details: itemDetails,
+          };
+
+          // include customer details when available
+          try {
+            if (req.user?.email) {
+              transactionPayload.customer_details = {
+                email: req.user.email,
+                first_name: (req.user.fullName || req.user.username) as string,
+              };
+            }
+          } catch (e) {
+            // ignore
+          }
+
+          const auth = "Basic " + Buffer.from(serverKey + ":").toString("base64");
+          const snapRes = await fetch(midtransUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: auth,
+            },
+            body: JSON.stringify(transactionPayload),
+          });
+
+          if (snapRes.ok) {
+            const snapJson = await snapRes.json();
+            return res.status(201).json({ order, paymentUrl: snapJson.redirect_url, snapToken: snapJson.token });
+          } else {
+            console.log("[midtrans] snap create failed", await snapRes.text());
+          }
+        }
+      } catch (err) {
+        console.log("[midtrans] error creating snap", err);
+      }
+
+      // Fallback: return created order without payment URL
       res.status(201).json(order);
     } catch (error) {
       res.status(500).json({ message: "Failed to create order" });
@@ -1020,9 +1279,78 @@ export async function registerRoutes(
       if (!order) {
         return res.status(404).json({ message: "Order not found" });
       }
+      // broadcast order status changed
+      try {
+        broadcastNotification({
+          event: "order_status_changed",
+          order,
+          message: `Order ${order.id} status changed to ${order.status}`,
+        });
+      } catch (e) {
+        console.log("[notifications] failed to broadcast order_status_changed", e);
+      }
       res.json(order);
     } catch (error) {
       res.status(500).json({ message: "Failed to update order" });
+    }
+  });
+
+  // Midtrans webhook for notifications (snap)
+  app.post("/api/midtrans/webhook", async (req: Request, res: Response) => {
+    try {
+      const notification = req.body;
+      const serverKey = process.env.MIDTRANS_SERVER_KEY || "";
+
+      // Validate signature_key if provided
+      try {
+        const sig = notification.signature_key;
+        if (sig && serverKey) {
+          const expected = crypto.createHash("sha512").update(
+            `${notification.order_id}${notification.status_code}${notification.gross_amount}${serverKey}`
+          ).digest("hex");
+          if (expected !== sig) {
+            console.log("[midtrans] invalid signature", { expected, got: sig });
+            return res.status(400).json({ message: "Invalid signature" });
+          }
+        }
+      } catch (e) {
+        console.log("[midtrans] signature verification failed:", e);
+      }
+
+      const txStatus = notification.transaction_status || notification.fraud_status || notification.status;
+      const orderIdRaw = notification.order_id || notification.orderId || "";
+      // order_id was set as `order-<order.id>` on creation
+      const orderId = orderIdRaw.startsWith("order-") ? orderIdRaw.replace(/^order-/, "") : orderIdRaw;
+
+      let mapped: string | undefined;
+      if (txStatus === "capture" || txStatus === "settlement") mapped = "processing";
+      else if (txStatus === "pending") mapped = "pending";
+      else if (txStatus === "deny" || txStatus === "cancel" || txStatus === "expire") mapped = "cancelled";
+
+      if (mapped && orderId) {
+        try {
+          const updated = await storage.updateOrderStatus(orderId, mapped);
+          console.log("[midtrans] updated order", orderId, "->", mapped);
+          try {
+            broadcastNotification({
+              event: "payment_update",
+              order: updated,
+              message: `Payment updated for order ${orderId}: ${mapped}`,
+            });
+          } catch (e) {
+            console.log("[notifications] failed to broadcast payment_update", e);
+          }
+          return res.json({ ok: true, updated });
+        } catch (e) {
+          console.log("[midtrans] failed to update order status", e);
+          return res.status(500).json({ message: "failed to update order" });
+        }
+      }
+
+      res.json({ received: true });
+    } catch (error) {
+      console.log("[midtrans] webhook error", error);
+      res.status(500).json({ message: "webhook handler error" });
     }
   });
 
@@ -1123,6 +1451,21 @@ export async function registerRoutes(
     }
   });
 
+  // Return all robots for administrative/technician users
+  app.get(
+    "/api/robots/all",
+    authenticateToken,
+    authorizeRoles("superadmin", "admin", "teknisi"),
+    async (req: AuthRequest, res) => {
+      try {
+        const robots = await storage.getAllRobots();
+        res.json(robots);
+      } catch (error) {
+        res.status(500).json({ message: "Failed to get robots" });
+      }
+    }
+  );
+
   app.get("/api/robots/:id", authenticateToken, async (req, res) => {
     try {
       const robot = await storage.getRobot(req.params.id);
@@ -1197,6 +1540,28 @@ export async function registerRoutes(
     }
   });
 
+  // Unassign robot for current user (remove robot_owner link)
+  app.delete("/api/robots/:id", authenticateToken, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+      const robotId = req.params.id;
+      const deleted = await storage.deleteRobotOwner(req.user.id, robotId);
+      if (!deleted) {
+        return res.status(404).json({ message: "Ownership not found" });
+      }
+      // broadcast updated robot status lists to clients
+      try {
+        broadcastRobotStatus(await storage.getAllRobots());
+      } catch (e) {
+        console.error("Failed to broadcast robot status after unassign:", e);
+      }
+      res.json({ message: "Robot unassigned" });
+    } catch (error) {
+      console.error("Failed to unassign robot:", error);
+      res.status(500).json({ message: "Failed to unassign robot" });
+    }
+  });
+
   app.get("/api/sensors", authenticateToken, async (req, res) => {
     try {
       const latestData = await storage.getLatestSensorData();
@@ -1216,6 +1581,18 @@ export async function registerRoutes(
     }
   });
 
+  // Dev-only: inspect current WS subscription state for debugging
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/debug/ws-subs", async (_req, res) => {
+      try {
+        const subs = Array.from(subscriptions.entries()).map(([_, v]) => v);
+        res.json({ clients: clients.size, subscriptions: subs });
+      } catch (e) {
+        res.status(500).json({ message: "Failed to read ws subscriptions" });
+      }
+    });
+  }
+
   app.get("/api/maintenance", authenticateToken, authorizeRoles("superadmin", "admin", "teknisi"), async (req: AuthRequest, res) => {
     try {
       let tasks;
@@ -1232,7 +1609,21 @@ export async function registerRoutes(
 
   app.post("/api/maintenance", authenticateToken, authorizeRoles("superadmin", "admin", "teknisi"), async (req: AuthRequest, res) => {
     try {
-      const result = insertMaintenanceTaskSchema.safeParse(req.body);
+      // Coerce common date string fields to Date objects so zod `date()` checks pass
+      const bodyCopy: any = { ...(req.body || {}) };
+      if (typeof bodyCopy.scheduledDate === "string" && bodyCopy.scheduledDate.trim() !== "") {
+        bodyCopy.scheduledDate = new Date(bodyCopy.scheduledDate);
+      }
+      if (typeof bodyCopy.completedDate === "string" && bodyCopy.completedDate.trim() !== "") {
+        bodyCopy.completedDate = new Date(bodyCopy.completedDate);
+      }
+
+      // If the requester is a technician, default the technicianId to their user id
+      if (req.user?.role === "teknisi") {
+        bodyCopy.technicianId = req.user.id;
+      }
+
+      const result = insertMaintenanceTaskSchema.safeParse(bodyCopy);
       if (!result.success) {
         return res.status(400).json({ message: result.error.errors[0].message });
       }
@@ -1242,6 +1633,28 @@ export async function registerRoutes(
       res.status(500).json({ message: "Failed to create maintenance task" });
     }
   });
+
+  // Admin endpoint to return all maintenance tasks (for inspection)
+  app.get("/api/admin/maintenance", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const tasks = await storage.getAllMaintenanceTasks();
+      res.json(tasks);
+    } catch (e) {
+      res.status(500).json({ message: "Failed to get maintenance tasks" });
+    }
+  });
+
+  // Dev-only raw maintenance data endpoint
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/debug/maintenance", async (_req, res) => {
+      try {
+        const tasks = await storage.getAllMaintenanceTasks();
+        res.json({ count: tasks.length, tasks });
+      } catch (e) {
+        res.status(500).json({ message: "Failed to read maintenance tasks" });
+      }
+    });
+  }
 
   app.patch("/api/maintenance/:id", authenticateToken, authorizeRoles("superadmin", "admin", "teknisi"), async (req: AuthRequest, res) => {
     try {

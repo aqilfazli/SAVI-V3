@@ -215,8 +215,29 @@ export class PostgresStorage implements IStorage {
   }
 
   async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+    // check current status to avoid double-decrementing stock when re-setting to delivered
+    const before = await query(`SELECT status FROM orders WHERE id = $1 LIMIT 1`, [id]);
+    const prev = before.rows[0] ? before.rows[0].status : null;
+
     const res = await query(`UPDATE orders SET status = $1, updated_at = now() WHERE id = $2 RETURNING *`, [status, id]);
-    return toRow(res.rows[0]);
+    const updated = toRow(res.rows[0]);
+
+    // if transitioned to delivered from a non-delivered state, decrement product stock
+    try {
+      if (status === "delivered" && prev !== "delivered") {
+        const itemsRes = await query(`SELECT product_id, quantity FROM order_items WHERE order_id = $1`, [id]);
+        for (const row of itemsRes.rows) {
+          const productId = row.product_id;
+          const qty = parseInt(row.quantity, 10);
+          // decrement stock but not below zero
+          await query(`UPDATE products SET stock = GREATEST(stock - $1, 0), updated_at = now() WHERE id = $2`, [qty, productId]);
+        }
+      }
+    } catch (e) {
+      console.log("[orders] failed to decrement stock:", e);
+    }
+
+    return updated;
   }
 
   async getOrderItems(orderId: string): Promise<OrderItem[]> {
@@ -352,6 +373,11 @@ export class PostgresStorage implements IStorage {
     return res.rows.map(toRow);
   }
 
+  async deleteRobotOwner(userId: string, robotId: string): Promise<boolean> {
+    const res = await query(`DELETE FROM robot_owner WHERE robot_id = $1 AND user_id = $2`, [robotId, userId]);
+    return res.rowCount > 0;
+  }
+
   // Sensor data
   async getSensorData(robotId: string, limit: number = 100): Promise<SensorData[]> {
     const res = await query(`SELECT * FROM sensor_data WHERE robot_id = $1 ORDER BY created_at DESC LIMIT $2`, [robotId, limit]);
@@ -359,15 +385,32 @@ export class PostgresStorage implements IStorage {
   }
 
   async getLatestSensorData(): Promise<SensorData[]> {
-    // Return latest per sensorType
-    const res = await query(`SELECT DISTINCT ON (sensor_type) * FROM sensor_data ORDER BY sensor_type, created_at DESC`);
+    // Return latest row per robot (each row contains all sensor readings)
+    const res = await query(`SELECT DISTINCT ON (robot_id) * FROM sensor_data ORDER BY robot_id, created_at DESC`);
     return res.rows.map(toRow);
   }
 
   async createSensorData(data: InsertSensorData): Promise<SensorData> {
     const id = randomUUID();
-    const res = await query(`INSERT INTO sensor_data (id, robot_id, sensor_type, value, unit, location, is_normal, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *`, [id, data.robotId, data.sensorType, data.value, data.unit || null, data.location || null, data.isNormal ?? true]);
-    return toRow(res.rows[0]);
+    try {
+      const sql = `INSERT INTO sensor_data (id, robot_id, temperature, humidity, soil_moisture, light, location, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *`;
+      const params = [
+        id,
+        data.robotId,
+        data.temperature ?? null,
+        data.humidity ?? null,
+        data.soilMoisture ?? null,
+        data.light ?? null,
+        data.location || null,
+      ];
+      console.log("[db] executing createSensorData", { sql, params });
+      const res = await query(sql, params);
+      console.log("[db] createSensorData result rows:", res.rows.length);
+      return toRow(res.rows[0]);
+    } catch (e) {
+      console.error("[db] createSensorData failed", e);
+      throw e;
+    }
   }
 
   // Maintenance, activity logs, cart - simple implementations
@@ -402,7 +445,8 @@ export class PostgresStorage implements IStorage {
     const values: any[] = [];
     let idx = 1;
     for (const [k, v] of Object.entries(data)) {
-      sets.push(`"${k}" = $${idx}`);
+      const col = toSnake(k);
+      sets.push(`"${col}" = $${idx}`);
       values.push(v);
       idx++;
     }
@@ -435,6 +479,15 @@ export class PostgresStorage implements IStorage {
   }
 
   async addToCart(item: InsertCartItem): Promise<CartItem> {
+    // If the same product already exists in the user's cart, increment the quantity
+    const existing = await query(`SELECT * FROM cart_items WHERE user_id = $1 AND product_id = $2 LIMIT 1`, [item.userId, item.productId]);
+    if (existing.rows && existing.rows.length > 0) {
+      const existingRow = existing.rows[0];
+      const newQuantity = (existingRow.quantity || 0) + (item.quantity || 0);
+      const updated = await query(`UPDATE cart_items SET quantity = $1 WHERE id = $2 RETURNING *`, [newQuantity, existingRow.id]);
+      return toRow(updated.rows[0]);
+    }
+
     const id = randomUUID();
     const res = await query(`INSERT INTO cart_items (id, user_id, product_id, quantity, created_at) VALUES ($1,$2,$3,$4,now()) RETURNING *`, [id, item.userId, item.productId, item.quantity]);
     return toRow(res.rows[0]);

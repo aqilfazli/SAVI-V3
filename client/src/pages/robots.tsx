@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthStore } from "@/lib/auth-store";
 import { queryClient } from "@/lib/queryClient";
 import { apiRequest } from "@/lib/auth-store";
+import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
   DialogContent,
@@ -67,7 +68,13 @@ const statusConfig: Record<
   },
 };
 
-function RobotCard({ robot }: { robot: Robot }) {
+function RobotCard({
+  robot,
+  onRemove,
+}: {
+  robot: Robot;
+  onRemove?: () => void;
+}) {
   const { hasRole } = useAuthStore();
   const config = statusConfig[robot.status] || statusConfig.idle;
   const StatusIcon = config.icon;
@@ -220,12 +227,31 @@ function RobotCard({ robot }: { robot: Robot }) {
               <span>No maintenance scheduled</span>
             )}
           </div>
-          {hasRole("teknisi", "admin", "superadmin") &&
-            robot.status === "error" && (
-              <Button size="sm" variant="destructive">
-                Start Diagnosis
+          <div className="flex items-center gap-2">
+            {hasRole("teknisi", "admin", "superadmin") &&
+              robot.status === "error" && (
+                <Button size="sm" variant="destructive">
+                  Start Diagnosis
+                </Button>
+              )}
+            {onRemove && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Remove your ownership of robot '${robot.name}'?`
+                    )
+                  ) {
+                    onRemove();
+                  }
+                }}
+              >
+                Remove
               </Button>
             )}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -254,6 +280,44 @@ export default function RobotsPage() {
     },
   });
 
+  const { toast } = useToast();
+  const deleteOwnershipMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest(`/api/robots/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Failed to remove ownership");
+      return res.json();
+    },
+    // Optimistic update: remove robot locally immediately
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/robots"] });
+      const previous = queryClient.getQueryData<Robot[]>(["/api/robots"]);
+
+      // update cached list immediately
+      if (previous) {
+        queryClient.setQueryData<Robot[]>(
+          ["/api/robots"],
+          previous.filter((r) => r.id !== id)
+        );
+      }
+
+      // also update wsRobots local state if present
+      setWsRobots((prev) => prev.filter((r) => r.id !== id));
+
+      return { previous };
+    },
+    onError: (err: any, _vars, context: any) => {
+      // rollback cache
+      if (context?.previous) {
+        queryClient.setQueryData(["/api/robots"], context.previous);
+      }
+      toast({ title: "Error", description: err?.message });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/robots"] });
+      toast({ title: "Robot unassigned" });
+    },
+  });
+
   const { data: initialRobots, isLoading } = useQuery<Robot[]>({
     queryKey: ["/api/robots"],
   });
@@ -270,7 +334,19 @@ export default function RobotsPage() {
       try {
         const message = JSON.parse(event.data);
         if (message.type === "robot_update") {
-          setWsRobots(message.data);
+          const incoming: Robot[] = message.data || [];
+          // If current user is superadmin, show all incoming robots.
+          // Otherwise, only show robots that are present in the cached `/api/robots`
+          // (which represents robots owned by the current user).
+          const { user } = useAuthStore.getState();
+          if (user?.role === "superadmin") {
+            setWsRobots(incoming);
+          } else {
+            const cached =
+              queryClient.getQueryData<Robot[]>(["/api/robots"]) || [];
+            const ownedIds = new Set(cached.map((r) => r.id));
+            setWsRobots(incoming.filter((r) => ownedIds.has(r.id)));
+          }
         }
       } catch (e) {
         console.error("WebSocket error:", e);
@@ -383,7 +459,13 @@ export default function RobotsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {robots.map((robot) => {
-            return <RobotCard key={robot.id} robot={robot} />;
+            return (
+              <RobotCard
+                key={robot.id}
+                robot={robot}
+                onRemove={() => deleteOwnershipMutation.mutate(robot.id)}
+              />
+            );
           })}
         </div>
 

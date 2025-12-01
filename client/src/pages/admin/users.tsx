@@ -28,6 +28,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth-store";
+import { apiRequest } from "@/lib/auth-store";
+import { queryClient } from "@/lib/queryClient";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -39,6 +41,10 @@ import { Layout } from "@/components/layout";
 const createAdminSchema = z.object({
   email: z.string().email("Invalid email"),
   fullName: z.string().optional(),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .optional(),
 });
 
 type CreateAdminForm = z.infer<typeof createAdminSchema>;
@@ -51,7 +57,7 @@ export default function AdminUsersPage() {
   const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   // Check authorization
-  if (!user || user.role !== "superadmin") {
+  if (!user || (user.role !== "superadmin" && user.role !== "admin")) {
     return (
       <div className="container py-10 text-center">
         <p className="text-destructive">Unauthorized access</p>
@@ -75,18 +81,21 @@ export default function AdminUsersPage() {
     defaultValues: {
       email: "",
       fullName: "",
+      password: "",
     },
   });
 
   const createAdminMutation = useMutation({
     mutationFn: async (data: CreateAdminForm) => {
-      const response = await fetch("/api/admin/create-user", {
+      const res = await apiRequest("/api/admin/create-user", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error("Failed to create admin");
-      return response.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to create admin");
+      }
+      return res.json();
     },
     onSuccess: (data) => {
       setTempPassword(data.temporaryPassword);
@@ -95,6 +104,10 @@ export default function AdminUsersPage() {
         description: "Admin created successfully",
       });
       createAdminForm.reset();
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      queryClient.invalidateQueries({
+        queryKey: ["/api/admin/pending-teknisi"],
+      });
     },
     onError: (error) => {
       toast({
@@ -109,15 +122,19 @@ export default function AdminUsersPage() {
   // Approve teknisi mutation
   const approveMutation = useMutation({
     mutationFn: async (id: string) => {
-      const response = await fetch(`/api/admin/approve-teknisi/${id}`, {
+      const res = await apiRequest(`/api/admin/approve-teknisi/${id}`, {
         method: "POST",
       });
-      if (!response.ok) throw new Error("Failed to approve teknisi");
-      return response.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to approve teknisi");
+      }
+      return res.json();
     },
     onSuccess: () => {
       toast({ title: "Success", description: "Teknisi approved" });
       refetchPending();
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
     },
     onError: () => {
       toast({
@@ -131,15 +148,19 @@ export default function AdminUsersPage() {
   // Reject teknisi mutation
   const rejectMutation = useMutation({
     mutationFn: async (id: string) => {
-      const response = await fetch(`/api/admin/reject-teknisi/${id}`, {
+      const res = await apiRequest(`/api/admin/reject-teknisi/${id}`, {
         method: "POST",
       });
-      if (!response.ok) throw new Error("Failed to reject teknisi");
-      return response.json();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to reject teknisi");
+      }
+      return res.json();
     },
     onSuccess: () => {
       toast({ title: "Success", description: "Teknisi rejected" });
       refetchPending();
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
     },
     onError: () => {
       toast({
@@ -230,10 +251,12 @@ export default function AdminUsersPage() {
             <h3 className="text-lg font-semibold">All Users</h3>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
-                <Button data-testid="button-create-admin">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Admin
-                </Button>
+                {user.role !== "superadmin" ? null : (
+                  <Button data-testid="button-create-admin">
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create Admin
+                  </Button>
+                )}
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
@@ -311,6 +334,23 @@ export default function AdminUsersPage() {
                             <FormLabel>Full Name (Optional)</FormLabel>
                             <FormControl>
                               <Input placeholder="Admin Name" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={createAdminForm.control}
+                        name="password"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Password (optional)</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="Leave blank to auto-generate"
+                                type="password"
+                                {...field}
+                              />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
