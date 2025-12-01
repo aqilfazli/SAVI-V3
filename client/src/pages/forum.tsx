@@ -72,6 +72,53 @@ function ThreadCard({
   thread: ForumThread;
   onClick: () => void;
 }) {
+  const { isAuthenticated, accessToken, hasRole, user } = useAuthStore();
+  const { toast } = useToast();
+
+  const canDelete =
+    hasRole("superadmin") ||
+    (user &&
+      ((thread as any).user
+        ? user.id === (thread as any).user.id
+        : user.id === (thread as any).userId));
+
+  const deleteThreadMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/forum/threads/${thread.id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      if (!res.ok) throw new Error("Failed to delete thread");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/forum/threads"] });
+      toast({
+        title: "Thread deleted",
+        description: "The thread was removed.",
+      });
+    },
+    onError: () => {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: "Failed to delete thread.",
+      });
+    },
+  });
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!canDelete) return;
+    const ok = window.confirm(
+      "Hapus thread ini? Ini aksi tidak dapat dibatalkan."
+    );
+    if (!ok) return;
+    deleteThreadMutation.mutate();
+  };
+
   return (
     <Card className="hover-elevate cursor-pointer" onClick={onClick}>
       <CardHeader className="pb-3">
@@ -95,9 +142,21 @@ function ThreadCard({
               </CardDescription>
             </div>
           </div>
-          {thread.category && (
-            <Badge variant="secondary">{thread.category}</Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {thread.category && (
+              <Badge variant="secondary">{thread.category}</Badge>
+            )}
+            {canDelete && (
+              <button
+                onClick={handleDelete}
+                className="text-destructive hover:text-destructive/80"
+                aria-label="Delete thread"
+                data-testid={`button-delete-thread-${thread.id}`}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>

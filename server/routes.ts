@@ -1425,7 +1425,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/forum/threads/:id", authenticateToken, authorizeRoles("superadmin", "admin"), async (req: AuthRequest, res) => {
+  app.delete("/api/forum/threads/:id", authenticateToken, async (req: AuthRequest, res) => {
     try {
       const deleted = await storage.deleteForumThread(req.params.id);
       if (!deleted) {
