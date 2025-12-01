@@ -40,6 +40,7 @@ import {
   Filler,
 } from "chart.js";
 import type { SensorData, Robot } from "@shared/schema";
+import YOLOViewer from "@/components/YOLOViewer";
 
 ChartJS.register(
   CategoryScale,
@@ -248,6 +249,7 @@ function SensorCard({
             </Badge>
           </div>
         </div>
+        {/* YOLO Viewer intentionally not rendered inside SensorCard */}
       </CardHeader>
       <CardContent>
         <SensorChart
@@ -519,6 +521,27 @@ export default function MonitoringPage() {
             </TabsContent>
           ))}
         </Tabs>
+
+        {/* YOLO Viewer: only show when a specific robot/device is selected */}
+        {selectedRobotId && selectedRobotId !== "all" && (
+          <div className="mt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>YOLO Viewer</CardTitle>
+                <CardDescription>
+                  Real-time annotated images and predictions for the selected
+                  device.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <YOLOViewer
+                  deviceId={selectedRobotId}
+                  serverUrl="http://localhost:5001"
+                />
+              </CardContent>
+            </Card>
+          </div>
+        )}
       </div>
     </Layout>
   );
